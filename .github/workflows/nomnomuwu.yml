@@ -24,13 +24,16 @@ jobs:
           gradle-version: '8.14.3'
           cache-read-only: false
       - name: Compile production and separate test mod
+        id: compile
         run: gradle :nomnomuwu:build :nomnomuwu:gametestClasses --stacktrace
       - name: Disposable hosted GameTest world
+        id: gametest
         run: |
           mkdir -p nomnomuwu/run-gametest
           echo 'eula=true' > nomnomuwu/run-gametest/eula.txt
           gradle :nomnomuwu:runGameTestServer --stacktrace
       - name: Render journal and settings in disposable hosted client
+        id: client_smoke
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'
@@ -42,6 +45,7 @@ jobs:
           timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' gradle :nomnomuwu:runClientSmoke --stacktrace
           test -f nomnomuwu/run-client-smoke/smoke-result.json
       - name: Audit production JAR and capture provenance
+        id: jar_audit
         run: |
           python3 - <<'PY'
           import glob, hashlib, json, os, zipfile
@@ -65,17 +69,22 @@ jobs:
           path: nomnomuwu/build/libs/*
           if-no-files-found: error
           retention-days: 30
-      - name: Upload verification logs
+      - name: Collect scoped screenshot and test evidence
+        id: evidence
+        if: always()
+        env:
+          NOM_BUILD_OUTCOME: ${{ steps.compile.outcome }}
+          NOM_GAMETEST_OUTCOME: ${{ steps.gametest.outcome }}
+          NOM_CLIENT_SMOKE_OUTCOME: ${{ steps.client_smoke.outcome }}
+          NOM_JAR_AUDIT_OUTCOME: ${{ steps.jar_audit.outcome }}
+        # Copies only the five original fixture captures and reconstructs safe result excerpts.
+        # Headless interactions have no screenshots. No raw logs or saved worlds are uploaded.
+        run: python3 nomnomuwu/scripts/collect_evidence.py --module-root nomnomuwu
+      - name: Upload reviewable evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NomNomUwU-verification
-          path: |
-            nomnomuwu/run-gametest/logs/
-            nomnomuwu/run-gametest/*.xml
-            nomnomuwu/build/reports/
-            nomnomuwu/run-client-smoke/smoke-result.json
-            nomnomuwu/run-client-smoke/screenshots/*.png
-            nomnomuwu/run-client-smoke/logs/latest.log
-          if-no-files-found: ignore
+          name: NomNomUwU-evidence
+          path: nomnomuwu/build/evidence/
+          if-no-files-found: error
           retention-days: 30

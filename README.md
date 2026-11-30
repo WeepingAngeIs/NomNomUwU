@@ -78,9 +78,14 @@ On a 200-food catalog, `set 50` means 100 effective foods. `add 10` adds 20 effe
 
 ## Hosted builds and verification
 
+Screenshot scope, the current tested build, and the standing evidence policy are
+recorded in [the evidence index](nomnomuwu/EVIDENCE.md). Future verification
+batches collect original screenshots and scoped results together in the named
+`NomNomUwU-evidence` artifact; headless checks explicitly have no screenshot.
+
 The checked-in workflow uses **standard `ubuntu-latest` GitHub-hosted runners in this public repository**, Java 21, Gradle 8.14.3, ModDevGradle 2.0.149, and NeoForge 21.1.255. It compiles the production module and a separate test companion, then runs server GameTests in a disposable hosted world. It does not use paid/larger runners, local builds, or an existing server/world.
 
-The production JAR audit rejects bundled test classes, the test mod namespace, and nested JAR dependencies. A successful run uploads the test JAR, source JAR, SHA-256/byte-size provenance, and verification logs. There is no release, default-branch merge, publishing task, or live installation step.
+The production JAR audit rejects bundled test classes, the test mod namespace, and nested JAR dependencies. A successful run uploads the test JAR, source JAR, SHA-256/byte-size provenance, and scoped screenshot/result evidence. The evidence artifact excludes raw debug/launcher logs and saved player/world data. There is no release, default-branch merge, publishing task, or live installation step.
 
 Tests exercise the actual `Player.interactOn` / NeoForge event path using two server-side player actors with dummy connections. They cover stranger feeding, immediate persistent opt-out, sharing, odd values, duplicate/offhand calls, cooldown, containers, modded fixture food, special/harmful refusal, native beneficial effects, malformed food values, retained hearts/preferences, operator checks, percentage semantics, settings atomicity, and cookbook revelation. This is server interaction coverage; it does not by itself establish two-client latency/rendering behavior or compatibility with the whole Cobblemon Unyielding pack.
 
