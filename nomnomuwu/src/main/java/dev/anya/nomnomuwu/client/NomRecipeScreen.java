@@ -81,5 +81,11 @@ final class NomRecipeScreen extends Screen {
     }
 
     @Override public void onClose() { if (minecraft != null) minecraft.setScreen(parent); }
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // This screen draws its own dim backdrop before its content. Screen.render calls
+        // renderBackground again before widgets; the vanilla blur would blur our text.
+    }
+
     @Override public boolean isPauseScreen() { return false; }
 }
