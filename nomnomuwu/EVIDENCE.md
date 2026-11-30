@@ -1,140 +1,197 @@
 # Screenshot and test evidence
 
-## Current candidate: beta.2 illustrated cookbook
+## Current candidate: beta.3 for the confirmed deployment target
 
-The beta.2 illustrated book was built and exercised in the existing free
-GitHub-hosted workflow. The build, 17 required headless GameTests, and actual
-Minecraft client smoke steps passed. The client produced 11 original captures,
-reported all 11 UI check flags true, and checked all eight settings pages.
+Anya confirmed the deployment version header as **Minecraft 1.21.1**,
+**NeoForge 21.1.249**, **Java feature 21**, and
+**`java.runtime.version=21.0.13.1+2-LTS`**. Beta.3 targets that exact combination.
+The header does not establish the deployment JVM vendor or operating system;
+the evidence records the actual hosted vendor separately.
 
-| Provenance | Value |
+This compatibility batch preserves the illustrated cookbook, food discovery,
+hearts, cooperative interactions, and persistent reduced motion. It does not
+migrate old hearts, reset data, install into TEST, or change an existing world
+or server.
+
+| Beta.3 acceptance target | Required value |
 | --- | --- |
-| Source build/test run | [46524310401](https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46524310401) |
-| Tested source commit | [0284944fab0e231d264b12323080e8d59e36c3c6](https://github.com/WeepingAngeIs/NomNomUwU/commit/0284944fab0e231d264b12323080e8d59e36c3c6) |
-| Exact production JAR built by that run | `NomNomUwU-1.21.1-neoforge-0.1.0-beta.2.jar` |
-| JAR size | 128,730 bytes |
-| JAR SHA-256 | `31d7a5c38f841292230288a54bd3ddfbf148e7c77edc96fa5ff597d10cbdbe8e` |
-| Environment | Minecraft 1.21.1, NeoForge 21.1.255, Java 21 |
+| Production artifact name | `NomNomUwU-1.21.1-neoforge-0.1.0-beta.3.jar` |
+| Minecraft runtime and dependency | `1.21.1` / `[1.21.1]` |
+| NeoForge runtime and dependency | `21.1.249` / `[21.1.249]` |
+| Java feature and declared range | `21` / `[21,22)` |
+| Exact JVM runtime | `21.0.13.1+2-LTS` |
+| javafml loader range | `[4,)` |
+| Server checks | 17 required headless GameTests |
+| Client contract | 11 planned original captures, 11 passing UI flags, 8 settings pages checked |
 
-Development tests executed compiled source sets at the tested commit, together
-with a disposable fixture mod. The production JAR was built and fingerprinted
-by the same run. This is **not** a claim that the packaged production JAR was
-installed into an existing world, server, TEST instance, or live client.
+The new tested commit, source Actions run, exact JAR SHA-256/byte size, actual
+runtime records, and result status come from the **beta.3 evidence manifest
+when the hosted batch is complete**. No new result ID, artifact fingerprint,
+or pass is assigned here before it is established. Historical results below
+are not substitutes for this exact-target packaged-runtime verification.
 
-## Source-run collection issue and evidence-only reuse
+## Packaged-JAR execution proof
 
-The source run did not finish entirely green: its final evidence-collection
-step rejected the headless completion duration. The collector expected a
-duration expressed in seconds, while the successful GameTest log reported
-**722.3 milliseconds**. It therefore left completion/duration fields unset and
-marked the initial evidence index incomplete, despite the successful test step
-and the recorded message that all 17 required tests passed.
+Both runtime checks must load the **same built production JAR that is
+delivered**, together with a separately packaged fixture JAR. Main-source
+output directories or source-set mod loading do not satisfy this contract.
+The production artifact is audited before and after the runs to establish
+unchanged bytes, exact dependency ranges, Java 21 class version, and absence
+of bundled fixture classes or nested JARs.
 
-This was a collection/parser failure after the build and game checks, not a
-reported gameplay-test failure. The original client PNGs and client-smoke
-result already exist and must be preserved unchanged.
+Each disposable runtime writes a sanitized proof:
 
-The workflow's evidence-only reuse job consolidates those original captures
-and results with the corrected duration interpretation. It collects existing
-evidence without rebuilding the JAR or repeating the completed game checks.
-Its manifest identifies the **collection run separately from source run
-46524310401** and binds each capture to the source commit and exact JAR
-fingerprint above. Look in that manifest for the collection run's identifier.
+- `run-gametest/runtime-proof.json` for the server suite.
+- `run-client-smoke/runtime-proof.json` for the actual client capture suite.
 
-The consolidated artifact is `NomNomUwU-evidence`: original allowlisted PNGs,
-an index, per-capture hashes, concise headless results, client-smoke results,
-and machine-readable run/commit/JAR provenance. The initial source-run index's
-"incomplete" and headless "not_verified" labels describe the parser limitation;
-use the corrected reuse manifest to identify the completed collection.
+The collector publishes their allowlisted projections as
+`results/server-runtime-proof.json` and
+`results/client-runtime-proof.json`. It independently reads the delivered
+JAR's metadata and checks both proofs against the audited artifact and target.
+Required proof includes:
 
-## Original beta.2 client captures
+- Source commit and Actions run matching the artifact's provenance.
+- Actual loaded production JAR basename, raw SHA-256, and byte size.
+- Actual code/resource origins from that packaged JAR; the fixture's origin
+  must be its own separate, consistently fingerprinted JAR.
+- Actual Minecraft, NeoForge, Java feature, full JVM runtime, and hosted vendor.
+- Exact Minecraft/NeoForge/Java/loader ranges read from the loaded mod.
+- Server registration plus all 17 named interaction checkpoints, and client
+  readiness, actual capture callbacks, and smoke completion.
 
-These are real framebuffer captures from the actual Minecraft client renderer.
-The screens were populated with synthetic snapshots in a fresh client;
-**no world or live server connection was opened**. The displayed 5/76 tried
-foods, +1 heart, next milestone of 8, 23 hidden recipes, operator access, and
-receiving opt-out are fixture values. They are not measurements of the actual
-Unyielding pack or a player's progress.
+Missing or mismatched proof fails collection. The manifest's source and
+collection `execution_binding` remain unset, and screenshots are withheld
+from a packaged-JAR binding, until both runtime proofs and artifact checks
+pass. A source-set run cannot be relabeled as packaged execution.
 
-| Original PNG | Logical GUI | Scenario and scope |
+After verification, each original PNG is copied unchanged and recorded with
+its own hash, source run/commit, loaded production JAR fingerprint, and client
+runtime-proof binding. Recollecting an existing run preserves that original
+source identity and records the collection run separately; it does not
+rebuild, launch Minecraft, or retest the mod.
+
+The single `NomNomUwU-evidence` artifact contains the index, manifest,
+allowlisted runtime proofs, original screenshots, client-smoke result,
+headless numeric results, and exact artifact provenance. No absolute
+code-source paths, launcher arguments, raw logs, identity data, or saved
+world/player data are included.
+
+## Client screenshot scenarios and scope
+
+The beta.3 client uses the existing illustrated-book capture contract below.
+These are actual Minecraft framebuffer captures with synthetic screen
+snapshots in a fresh hosted client. **No world or live server connection is
+opened.** Capture status and dimensions must be read from the new run's
+manifest; the table describes the required scenarios, not a predeclared pass.
+
+Fixture values include 5/76 tried foods, +1 heart, next milestone 8, 23 hidden
+recipes, receiving opt-out, and operator access. They are not measurements of
+the actual Unyielding pack or a player's progress.
+
+| Original PNG filename | Logical GUI | Scenario and scope |
 | --- | --- | --- |
 | `nomnomuwu-journal-320x240.png` | 320×240 | Compact illustrated journal and Tried foods, with progress, navigation, and receiving/hunger controls. |
 | `nomnomuwu-discover-320x240.png` | 320×240 | Discover chapter with categorized hints and concealed food identities. |
-| `nomnomuwu-cookbook-320x240.png` | 320×240 | Cookbook Bread row focused through Tab, captured before keyboard activation. |
-| `nomnomuwu-recipe-320x240.png` | 320×240 | Revealed Bread recipe opened with Enter. EMI was absent, so its link is disabled. |
-| `nomnomuwu-together-320x240.png` | 320×240 | Feed and Share instructions beside the receiving toggle; this is a UI fixture, not a live feeding interaction. |
-| `nomnomuwu-settings-320x240.png` | 320×240 | First operator-settings page with the early heart threshold and later percentage milestones. Authority is fixture state. |
-| `nomnomuwu-settings-last-320x240.png` | 320×240 | Last settings page after keyboard paging and widget checks across all eight pages; hunger-bar range and visibility settings are shown. |
-| `nomnomuwu-reduced-motion-320x240.png` | 320×240 | Reduced motion enabled. Actual preference save/reload and skipped animation were separately asserted. |
-| `nomnomuwu-book-spread-480x320.png` | 480×320 | Two-page illustrated book after resizing the real hosted client window. |
-| `nomnomuwu-page-turn-480x320.png` | 480×320 | An actual frame observed during the page-curl animation. The captured animation position was not fabricated. |
-| `nomnomuwu-cookbook-search-960x640.png` | 960×640 | Cookbook search typed after changing GUI scale; a nonmatching query was checked before the matching query. |
+| `nomnomuwu-cookbook-320x240.png` | 320×240 | Cookbook Bread row focused through Tab before keyboard activation. |
+| `nomnomuwu-recipe-320x240.png` | 320×240 | Revealed Bread recipe opened with Enter. EMI is absent in the fixture. |
+| `nomnomuwu-together-320x240.png` | 320×240 | Feed and Share instructions beside the receiving toggle; this is UI presentation, not a live feeding interaction. |
+| `nomnomuwu-settings-320x240.png` | 320×240 | First operator-settings page; authority is fixture state. |
+| `nomnomuwu-settings-last-320x240.png` | 320×240 | Last settings page after keyboard paging and layout checks across all eight pages. |
+| `nomnomuwu-reduced-motion-320x240.png` | 320×240 | Reduced motion enabled; preference save/reload and skipped animation are asserted separately. |
+| `nomnomuwu-book-spread-480x320.png` | 480×320 | Two-page illustrated book after resizing the real hosted window. |
+| `nomnomuwu-page-turn-480x320.png` | 480×320 | A real frame observed during the page curl, if observed between rendered frames; no fabricated animation position. |
+| `nomnomuwu-cookbook-search-960x640.png` | 960×640 | Typed cookbook search after a GUI-scale change, including nonmatching and matching query checks. |
 
-The first eight PNGs have 640×480 physical framebuffer dimensions at GUI scale
-2. The two 480×320 logical captures have 960×640 framebuffer dimensions at GUI
-scale 2. The final search capture also has a 960×640 framebuffer, at GUI scale
-1. Original PNG bytes are retained; physical image dimensions and logical GUI
-dimensions are different measurements.
+The first eight scenarios use a 640×480 physical framebuffer at GUI scale 2.
+The two 480×320 logical scenarios use a 960×640 framebuffer at GUI scale 2.
+The final search scenario uses that 960×640 framebuffer at GUI scale 1.
+Physical image dimensions and logical GUI dimensions are recorded separately.
 
-Only the first and last settings pages were captured, although all eight were
-checked. The purple/black checkerboard icon on the test meal in the wide
-spread belongs to a disposable fixture item whose model/texture is absent.
-That fixture item is not part of the shipped production mod.
+The mid-turn image retains its existing optional status: ten images are
+mandatory and eleven are planned. It counts only when actual animation state
+and a runtime capture checkpoint support it. Only the first and last settings
+pages are captured, although all eight pages are checked.
 
-## Completed client checks
+The test meal's purple/black checkerboard icon is a missing model/texture for
+a disposable fixture item, not a missing shipped production asset.
 
-All eleven boolean checks in the client-smoke result are true:
+### Eleven client checks
 
-- Keyboard Tab focus, keyboard button activation, and opening a recipe by keyboard.
+The client result must report all eleven flags true:
+
+- Keyboard Tab focus, keyboard button activation, and recipe opening by keyboard.
 - Page-key navigation.
-- Reduced-motion preference persistence and suppression of page animation.
+- Reduced-motion preference persistence and suppression of animation.
 - Normal page-animation startup.
-- Actual window resizing and GUI-scale changes.
-- Search typing and filtering, including rejection of a nonmatching query.
-- Visible widget bounds and overlap checks.
+- Window resizing and GUI-scale changes.
+- Search typing and filtering, including a nonmatching query.
+- Widget bounds and overlap checks.
 
-These are eleven separate flags grouped above for readability. The smoke
-result records `passed: true`, `worldOpened: false`,
-`settingsPagesChecked: 8`, and all 11 planned captures. The mid-turn frame was
-optional in the capture contract and was successfully observed in this run.
+These are eleven distinct flags grouped for readability. The result must also
+report no world opened, eight settings pages checked, and the required capture
+set. Narration text is implemented; audible narration is not evaluated end to
+end by this smoke suite.
 
-Narration text includes chapter/page context, visible entries, control help,
-and selected state. Audible narration was not evaluated end to end.
+## Headless server scope: no screenshots
 
-## Separate headless checks: no screenshots
+The existing 17 required GameTests exercise the actual interaction/event path
+with two simulated server-side players and dummy connections. Beta.3 must run
+them against the proven packaged production JAR on the exact target above.
 
-All **17 required server GameTests passed** in the source run. They use two
-simulated server-side players with dummy connections through the actual
-interaction/event path. Coverage includes feeding, sharing, immediate opt-out,
-modded fixture meals, containers, effects, persistence, commands, permissions,
-settings validation, and cookbook revelation.
+Coverage includes stranger feeding, sharing, immediate persistent opt-out,
+modded fixture foods, odd nutrition, containers, effects, duplicate calls,
+persistence, commands, permissions, settings validation, and cookbook reveal
+boundaries. There is no graphical client attached to these interactions and
+no screenshot of them.
 
-There is no graphical client attached to those headless interactions and no
-screenshot of them. Their evidence is the server-step result and allowlisted
-log summaries. The separate no-world UI captures do not stand in for headless
-interaction evidence.
+Only allowlisted numeric completion/pass/failure summaries are retained.
+Duration parsing accepts both milliseconds and seconds. The client fixture
+images do not stand in for these headless results, and the server results do
+not establish live two-client visual or latency behavior.
 
-## Remaining verification limits
+## Remaining limits and evidence handling
 
 Live two-client feeding/sharing, overhead hunger bars during gameplay, full
-Unyielding-pack compatibility, and installed EMI integration remain unverified.
-The UI fixture's receiving state and operator controls do not establish live
-opt-out or permission enforcement; those behaviors have their separate
-headless coverage.
+Unyielding-pack compatibility, installed EMI integration, and audible narration
+remain unverified unless a separately identified run explicitly exercises them.
 
-Raw launcher/debug logs, player/world data, secrets, and unauthorized assets
-are excluded from the consolidated evidence. Future world-based visual checks
-must capture the scenarios they actually exercise and identify their own run.
-Do not relabel a fixture or demo as proof of live two-client play.
+The client fixture's receiving state and operator controls do not establish
+live opt-out or permission enforcement; those have their own server tests.
+A successful packaged-runtime proof establishes which JAR executed in the
+hosted checks, not an installation on a production world/server.
+
+Reuse completed evidence when the source, target, and exercised scenario have
+not changed. The exact 21.1.249/JVM target and packaged-runtime requirement are
+new verification requirements, so older source-set results do not close them.
+Preserve original screenshot bytes and hashes. Any future world-based visual
+check must identify its real scenario, run, artifact, and scope.
+
+## Historical beta.2 illustrated-book baseline
+
+The illustrated book was built and exercised in
+[source run 46524310401](https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46524310401)
+at [commit 0284944fab0e231d264b12323080e8d59e36c3c6](https://github.com/WeepingAngeIs/NomNomUwU/commit/0284944fab0e231d264b12323080e8d59e36c3c6).
+That run used **NeoForge 21.1.255 and compiled source sets**, rather than the new
+exact-target packaged-runtime contract. Its 17 headless checks and client smoke
+passed; it produced all 11 captures, all 11 UI flags, and eight settings pages
+checked.
+
+Historical JAR: `NomNomUwU-1.21.1-neoforge-0.1.0-beta.2.jar`, **128,730 bytes**,
+SHA-256 `31d7a5c38f841292230288a54bd3ddfbf148e7c77edc96fa5ff597d10cbdbe8e`.
+
+The source run's final collector failed because its then seconds-only parser
+did not accept the successful **722.3 ms** GameTest duration. Evidence-only
+reuse corrected that reporting defect from the original results without
+rebuilding, repeating game checks, or altering the PNGs. Its manifest records
+the collection run separately. Those historical captures are not relabeled as
+beta.3 runtime evidence.
 
 ## Historical beta.1 baseline
 
 The earlier flat UI was verified in
 [run 46506790692](https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46506790692)
-at [commit 2f9110826dda91fe84c12703c5e401e7529de9b1](https://github.com/WeepingAngeIs/NomNomUwU/commit/2f9110826dda91fe84c12703c5e401e7529de9b1).
-Its five original captures were uploaded in `NomNomUwU-verification`;
-consolidating them did not rebuild or retest beta.1. That historical evidence
-does not verify the beta.2 illustrated book.
+at [commit 2f9110826dda91fe84c12703c5e401e7529de9b1](https://github.com/WeepingAngeIs/NomNomUwU/commit/2f9110826dda91fe84c12703c5e401e7529de9b1),
+with five original captures in `NomNomUwU-verification`.
 
-Historical JAR: `NomNomUwU-1.21.1-neoforge-0.1.0-beta.1.jar`, 101,039 bytes,
+Historical JAR: `NomNomUwU-1.21.1-neoforge-0.1.0-beta.1.jar`, **101,039 bytes**,
 SHA-256 `a54cc715de5cb977843f7d2880a88bc0938b1092e40870ec7434731d2b4f53c0`.

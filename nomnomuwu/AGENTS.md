@@ -5,6 +5,39 @@ Keep this project in the supplied `WeepingAngeIs/NomNomUwU` repository, its own
 Minecraft tests only on the existing free, standard GitHub-hosted workflow.
 Do not build locally, change the chat's selected model, install into live or TEST,
 alter an existing world/server, merge to the default branch, release, or publish.
+If an upload to this existing isolated branch is denied, stop at that boundary
+and report it. Do not change visibility, switch repositories or upload routes,
+or publish elsewhere to work around the denial.
+
+## Exact beta.3 deployment target and packaged runtime
+
+The user-confirmed deployment version header is Minecraft **1.21.1**, NeoForge
+**21.1.249**, Java feature **21**, and `java.runtime.version`
+**21.0.13.1+2-LTS**. Build and verify against this exact target. Do not infer the
+deployment JVM vendor or operating system, substitute the old 21.1.255 test
+target, require a server upgrade, or add old-heart migration/reset behavior.
+Preserve the illustrated cookbook, cooperative features, and local reduced
+motion while completing this compatibility work.
+
+Runtime verification must load the built production JAR plus a separate built
+fixture JAR. Do not substitute main-source output directories or source-set
+mod loading for a packaged-JAR check. Audit the same production bytes before
+and after runtime checks. Require sanitized `runtime-proof.json` files from
+both `run-gametest/` and `run-client-smoke/`, covering actual code/resource JAR
+origins, raw SHA-256 and bytes, source commit/run, actual runtime versions,
+declared ranges, fixture identity, and completion checkpoints. Required ranges
+are Minecraft `[1.21.1]`, NeoForge `[21.1.249]`, Java `[21,22)`, and javafml
+loader `[4,)`.
+
+The evidence collector must independently check the delivered JAR metadata
+and both runtime proofs. Fail on missing or mismatched proof. Set packaged
+`execution_binding` and bind screenshots to the production JAR only after the
+proofs pass. Emit only allowlisted public artifact/runtime metadata; exclude
+absolute code-source paths, launch arguments, identity data, and raw logs.
+Record the exact new run and JAR fingerprint in the manifest when established;
+never reuse historical source-set evidence as proof of this packaged target.
+
+## Evidence scope and preservation
 
 For each future verification batch, consolidate evidence in the workflow's
 `NomNomUwU-evidence` artifact. Capture original screenshots from the actual

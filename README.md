@@ -1,6 +1,6 @@
 # NomNomUwU
 
-Standalone food discovery, lasting bonus hearts, and player feeding for **Minecraft 1.21.1 / NeoForge 21.1.255+ / Java 21**. The implementation and small UI assets are newly authored for this project. There is no dependency on Cobblemon Unyielding, the weapon enhancement project, or another food-variety mod.
+Standalone food discovery, lasting bonus hearts, and player feeding targeting **Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21**, with the exact JVM runtime **21.0.13.1+2-LTS** used for beta.3 verification. This target comes from the deployment version header Anya confirmed; its JVM vendor and operating system are not inferred. The implementation and small UI assets are newly authored for this project. There is no dependency on Cobblemon Unyielding, the weapon enhancement project, or another food-variety mod.
 
 The isolated Gradle module is `nomnomuwu/`. Development is on `codex/nomnomuwu-neoforge-1.21.1`; the initial default branch is retained. This is a test beta, not a published release.
 
@@ -37,7 +37,7 @@ There is no old-heart migration, automatic world reset, or automatic replacement
 
 The journal has **Tried**, **Discover**, **Cookbook**, and **Together** tabs, search and paging, effective progress, current bonus hearts, and the next threshold. Unknown foods are grouped by source-mod category with discovery hints by default. The server can reveal untried names instead.
 
-The beta.2 visual addendum presents these sections as an illustrated cookbook:
+The illustrated cookbook introduced in beta.2 is preserved in beta.3:
 cream paper, a plum binding with stitched trim, pastel bookmark controls, and
 new food illustrations drawn directly by the client. It uses a two-page spread
 when the logical GUI is at least 440×280, and a compact single page at smaller
@@ -106,9 +106,15 @@ recorded in [the evidence index](nomnomuwu/EVIDENCE.md). Future verification
 batches collect original screenshots and scoped results together in the named
 `NomNomUwU-evidence` artifact; headless checks explicitly have no screenshot.
 
-The checked-in workflow uses **standard `ubuntu-latest` GitHub-hosted runners in this public repository**, Java 21, Gradle 8.14.3, ModDevGradle 2.0.149, and NeoForge 21.1.255. It compiles the production module and a separate test companion, then runs server GameTests in a disposable hosted world. It does not use paid/larger runners, local builds, or an existing server/world.
+The checked-in workflow uses **standard `ubuntu-latest` GitHub-hosted runners in this public repository**, pinned Amazon Corretto with `java.runtime.version=21.0.13.1+2-LTS`, Gradle 8.14.3, ModDevGradle 2.0.149, and **NeoForge 21.1.249**. The hosted vendor is recorded as a property of that test runtime, not of the user's deployment. The compiler toolchain is recorded and checked as well as the running JVM.
 
-The production JAR audit rejects bundled test classes, the test mod namespace, and nested JAR dependencies. A successful run uploads the test JAR, source JAR, SHA-256/byte-size provenance, and scoped screenshot/result evidence. The evidence artifact excludes raw debug/launcher logs and saved player/world data. There is no release, default-branch merge, publishing task, or live installation step.
+Beta.3 declares exact Minecraft `[1.21.1]` and NeoForge `[21.1.249]` dependencies, Java feature range `[21,22)`, and javafml loader range `[4,)`. Later NeoForge versions are not claimed by these closed metadata ranges. No server upgrade is part of this work.
+
+The workflow builds the production module and a separate fixture JAR, then loads the **actual packaged production JAR** into both the disposable server GameTests and the no-world client smoke. Main-source class directories must not substitute for the production JAR in these runtime checks. The before/after JAR audit establishes unchanged bytes. Separate sanitized server/client proofs must match its raw SHA-256, byte size, loaded code/resource origins, actual Minecraft/NeoForge/JVM versions, dependency ranges, source commit/run, and test or capture checkpoints. Missing or mismatched proof fails evidence collection; packaged execution is not asserted until both proofs pass.
+
+The new source run and exact beta.3 JAR fingerprint belong in its complete evidence manifest once the hosted checks finish. Historical beta.2 evidence used NeoForge 21.1.255 and compiled source sets; it does not establish packaged-JAR compatibility with the exact beta.3 target. No result ID or success is assumed in advance. The workflow does not use paid/larger runners, local builds, or an existing server/world.
+
+The production JAR audit rejects bundled test classes, the test mod namespace, and nested JAR dependencies. A successful run uploads the test JAR, source JAR, SHA-256/byte-size provenance, and scoped screenshot/result evidence, including the two runtime proofs. Original screenshot bytes and their hashes are retained. The evidence artifact excludes raw code-source paths, debug/launcher logs, and saved player/world data. There is no release, default-branch merge, publishing task, or live installation step.
 
 Tests exercise the actual `Player.interactOn` / NeoForge event path using two server-side player actors with dummy connections. They cover stranger feeding, immediate persistent opt-out, sharing, odd values, duplicate/offhand calls, cooldown, containers, modded fixture food, special/harmful refusal, native beneficial effects, malformed food values, retained hearts/preferences, operator checks, percentage semantics, settings atomicity, and cookbook revelation. This is server interaction coverage; it does not by itself establish two-client latency/rendering behavior or compatibility with the whole Cobblemon Unyielding pack.
 

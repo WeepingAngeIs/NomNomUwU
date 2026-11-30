@@ -16,24 +16,38 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
+      - name: Pin matching Java 21.0.13.1 runtime
+        # Versioned official archive and published SHA-256:
+        # https://github.com/corretto/corretto-21/releases/tag/21.0.13.1.2
+        run: |
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+            --output "$RUNNER_TEMP/nomnom-corretto.tar.gz" \
+            'https://corretto.aws/downloads/resources/21.0.13.1.2/amazon-corretto-21.0.13.1.2-linux-x64.tar.gz'
+          echo "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948  $RUNNER_TEMP/nomnom-corretto.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/nomnom-jdk"
+          tar -xzf "$RUNNER_TEMP/nomnom-corretto.tar.gz" -C "$RUNNER_TEMP/nomnom-jdk" --strip-components=1
+          echo "NOMNOM_JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/nomnom-jdk/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/nomnom-jdk/bin/java" -version
+          "$RUNNER_TEMP/nomnom-jdk/bin/javac" -version
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
           cache-read-only: false
       - name: Compile production and separate test mod
         id: compile
-        run: gradle :nomnomuwu:build :nomnomuwu:gametestClasses --stacktrace
-      - name: Disposable hosted GameTest world
+        run: gradle :nomnomuwu:build :nomnomuwu:gametestJar --stacktrace
+      - name: Fingerprint packaged JAR before runtime checks
+        id: jar_fingerprint
+        run: python3 nomnomuwu/scripts/audit_jar.py
+      - name: Exercise packaged JAR in disposable GameTest world
         id: gametest
         run: |
           mkdir -p nomnomuwu/run-gametest
           echo 'eula=true' > nomnomuwu/run-gametest/eula.txt
           gradle :nomnomuwu:runGameTestServer --stacktrace
-      - name: Render journal and settings in disposable hosted client
+      - name: Exercise packaged cookbook JAR in hosted client
         id: client_smoke
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
@@ -47,22 +61,7 @@ jobs:
           test -f nomnomuwu/run-client-smoke/smoke-result.json
       - name: Audit production JAR and capture provenance
         id: jar_audit
-        run: |
-          python3 - <<'PY'
-          import glob, hashlib, json, os, zipfile
-          jars = [p for p in glob.glob('nomnomuwu/build/libs/*.jar') if not p.endswith('-sources.jar')]
-          assert len(jars) == 1, jars
-          p = jars[0]
-          with zipfile.ZipFile(p) as z:
-              assert z.testzip() is None
-              names = z.namelist()
-              assert 'META-INF/neoforge.mods.toml' in names
-              assert not any('gametest' in n or 'nomnomuwu_test' in n for n in names), names
-              assert not any(n.endswith('.jar') for n in names)
-          record = dict(file=os.path.basename(p), sha256=hashlib.sha256(open(p,'rb').read()).hexdigest(), bytes=os.path.getsize(p), commit=os.environ['GITHUB_SHA'], run_id=os.environ['GITHUB_RUN_ID'], minecraft='1.21.1', neoforge='21.1.255', java=21, tests='Separate server interaction GameTests passed')
-          with open('nomnomuwu/build/libs/provenance.json','w') as f: json.dump(record,f,indent=2)
-          print(json.dumps(record,indent=2))
-          PY
+        run: python3 nomnomuwu/scripts/audit_jar.py --verify-existing
       - name: Upload test JAR
         uses: actions/upload-artifact@v4
         with:

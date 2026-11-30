@@ -9,8 +9,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -44,8 +46,10 @@ public final class NomTestMod {
 
     public NomTestMod(IEventBus bus) {
         ITEMS.register(bus);
-        bus.addListener((net.neoforged.neoforge.event.RegisterGameTestsEvent event) ->
-                event.register(NomGameTests.class));
+        bus.addListener((net.neoforged.neoforge.event.RegisterGameTestsEvent event) -> {
+            if (FMLEnvironment.dist == Dist.DEDICATED_SERVER) RuntimeIdentityProbe.serverRegistration();
+            event.register(NomGameTests.class);
+        });
     }
 
     private static final class CustomMeal extends Item {

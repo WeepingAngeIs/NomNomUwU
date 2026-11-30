@@ -55,6 +55,7 @@ public final class NomClientSmoke {
             switch (stage) {
                 case 0 -> {
                     if (minecraft.getOverlay() != null || minecraft.screen == null) return;
+                    RuntimeIdentityProbe.clientReady();
                     minecraft.options.guiScale().set(2);
                     minecraft.resizeDisplay();
                     advance(1);
@@ -265,6 +266,7 @@ public final class NomClientSmoke {
                 case 28 -> {
                     if (!SCREENSHOT_FINISHED.get()) return;
                     require(CAPTURES.size() >= 10, "A required visual scenario was not captured");
+                    RuntimeIdentityProbe.clientComplete();
                     writeResult(minecraft, true);
                     System.out.println("NOMNOMUWU_CLIENT_SMOKE_PASS suite=illustrated-book-v1 captures=" + CAPTURES.size());
                     advance(99);
@@ -366,6 +368,7 @@ public final class NomClientSmoke {
                 require(Files.isRegularFile(screenshot) && Files.size(screenshot) > 0, "Screenshot missing: " + name);
                 CAPTURES.add(name);
                 CAPTURE_DETAILS.add(detail);
+                RuntimeIdentityProbe.captured(id);
                 SCREENSHOT_FINISHED.set(true);
             } catch (IOException | RuntimeException failure) { fail(minecraft, failure); }
         });

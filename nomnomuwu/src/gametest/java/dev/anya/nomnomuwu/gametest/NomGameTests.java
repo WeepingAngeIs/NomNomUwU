@@ -38,6 +38,7 @@ import dev.anya.nomnomuwu.NomSettings;
 public final class NomGameTests {
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void strangersFeedVanillaThroughInteraction(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("strangersFeedVanillaThroughInteraction");
         Pair p = pair(h, "feed");
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD, 2));
         p.giver.interactOn(p.recipient, InteractionHand.MAIN_HAND);
@@ -53,6 +54,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void recipientOptOutIsImmediateAndPersistent(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("recipientOptOutIsImmediateAndPersistent");
         Pair p = pair(h, "optout");
         command(h, p.recipient, "nom allowfeeding off", 0);
         check(h, !record(p.recipient).allowFeeding, "permission-free persistent opt-out command");
@@ -75,6 +77,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void deliberateShareConsumesOneAndCreditsBoth(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("deliberateShareConsumesOneAndCreditsBoth");
         Pair p = pair(h, "share");
         p.giver.setShiftKeyDown(true);
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.APPLE, 2));
@@ -97,6 +100,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void oddModdedMealKeepsExactHalvesAcrossPersistence(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("oddModdedMealKeepsExactHalvesAcrossPersistence");
         Pair p = pair(h, "odd");
         p.giver.setShiftKeyDown(true);
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NomTestMod.ODD_MEAL.get(), 2));
@@ -122,6 +126,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void duplicateAndOffhandCallsCannotDoubleConsume(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("duplicateAndOffhandCallsCannotDoubleConsume");
         Pair p = pair(h, "repeat");
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD, 3));
         p.giver.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.APPLE, 2));
@@ -144,6 +149,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void moddedContainerReturnsExactlyOnceToGiver(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("moddedContainerReturnsExactlyOnceToGiver");
         Pair p = pair(h, "bowl");
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NomTestMod.BOXED_MEAL.get(), 2));
         p.giver.interactOn(p.recipient, InteractionHand.MAIN_HAND);
@@ -157,6 +163,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void sharedContainerMealReturnsOneContainer(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("sharedContainerMealReturnsOneContainer");
         Pair p = pair(h, "sharebowl");
         p.giver.setShiftKeyDown(true);
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NomTestMod.BOXED_MEAL.get(), 2));
@@ -171,6 +178,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void harmfulAndCustomFoodsFailBeforeConsumption(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("harmfulAndCustomFoodsFailBeforeConsumption");
         Pair p = pair(h, "unsafe");
         NomTestMod.CUSTOM_FINISH_CALLS.set(0);
         for (Item item : new Item[] {NomTestMod.TOXIC_MEAL.get(), NomTestMod.CUSTOM_MEAL.get(),
@@ -194,6 +202,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void beneficialEffectUsesNativeConsumptionOnlyOnce(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("beneficialEffectUsesNativeConsumptionOnlyOnce");
         Pair p = pair(h, "golden");
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLDEN_APPLE, 2));
         p.giver.interactOn(p.recipient, InteractionHand.MAIN_HAND);
@@ -212,6 +221,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void changingEffectSupplierCannotReplaceValidatedEffect(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("changingEffectSupplierCannotReplaceValidatedEffect");
         Pair p = pair(h, "freezeeffect");
         p.giver.setItemInHand(InteractionHand.MAIN_HAND,
                 new ItemStack(NomTestMod.CHANGING_EFFECT_MEAL.get(), 2));
@@ -231,6 +241,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void eligibilityRejectsRangeFullnessAndNonfoodBeforeConsume(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("eligibilityRejectsRangeFullnessAndNonfoodBeforeConsume");
         Pair p = pair(h, "eligible");
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD, 2));
         p.recipient.getFoodData().setFoodLevel(20);
@@ -255,6 +266,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void invalidFoodComponentsFailWithoutConsumption(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("invalidFoodComponentsFailWithoutConsumption");
         Pair p = pair(h, "invalid");
         FoodProperties[] invalid = new FoodProperties[] {
             new FoodProperties(0, 0.0F, false, 1.6F, Optional.empty(), List.of()),
@@ -278,6 +290,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void progressHeartsAndOptOutSurvivePlayerReplacement(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("progressHeartsAndOptOutSurvivePlayerReplacement");
         Pair p = pair(h, "persist");
         NomProgress.onConsumed(p.recipient, new ItemStack(Items.APPLE));
         NomProgress.onConsumed(p.recipient, new ItemStack(Items.BREAD));
@@ -309,6 +322,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void percentageCommandsAreExplicitAndPermissionChecked(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("percentageCommandsAreExplicitAndPermissionChecked");
         Pair p = pair(h, "commands");
         CommandSourceStack nonop = p.giver.createCommandSourceStack().withPermission(0);
         boolean denied = false;
@@ -335,6 +349,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void serverSettingsRejectInvalidPatchAtomically(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("serverSettingsRejectInvalidPatchAtomically");
         NomSettings settings = new NomSettings();
         String before = settings.toJson().toString();
         JsonObject invalid = new JsonObject();
@@ -354,6 +369,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void cookbookRevealsRecipesOnlyAfterRecipientsTaste(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("cookbookRevealsRecipesOnlyAfterRecipientsTaste");
         Pair p = pair(h, "cookbook");
         JsonObject locked = NomNetwork.snapshot(p.recipient, "cookbook");
         eq(h, locked.getAsJsonArray("recipes").size(), 0, "fresh cookbook sends no recipe contents");
@@ -382,6 +398,7 @@ public final class NomGameTests {
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void clientActionsCannotGrantAuthorityAndOptOutIsImmediate(GameTestHelper h) {
+        RuntimeIdentityProbe.gameTest("clientActionsCannotGrantAuthorityAndOptOutIsImmediate");
         Pair p = pair(h, "payload");
         check(h, !p.recipient.hasPermissions(2), "actor is an ordinary nonoperator");
         NomSettings settings = NomData.get(h.getLevel().getServer()).settings();

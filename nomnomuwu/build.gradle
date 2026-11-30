@@ -4,7 +4,8 @@ plugins {
 }
 
 group = 'dev.anya.nomnomuwu'
-version = '0.1.0-beta.2'
+version = '0.1.0-beta.3'
+def targetNeoForgeVersion = '21.1.249'
 base { archivesName = 'NomNomUwU-1.21.1-neoforge' }
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -13,8 +14,12 @@ java {
 
 sourceSets {
     gametest {
+        // Compile fixtures against the API, but never put these directories on a verification run.
         compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+    }
+    packagedRuntime {
+        java.setSrcDirs([])
+        resources.setSrcDirs([])
     }
 }
 configurations {
@@ -22,9 +27,47 @@ configurations {
     gametestRuntimeOnly.extendsFrom runtimeOnly
 }
 
+// MDG runs use this source set's runtime classpath. Exclude even its empty output directories.
+sourceSets.packagedRuntime.runtimeClasspath = configurations.packagedRuntimeRuntimeClasspath
+
+def productionJar = tasks.named('jar', Jar)
+def gametestJar = tasks.register('gametestJar', Jar) {
+    group = 'verification'
+    description = 'Packages the separate hosted-only fixture mod; never included in the delivered mod.'
+    archiveBaseName = 'NomNomUwU-test-fixtures'
+    destinationDirectory = layout.buildDirectory.dir('test-fixtures')
+    from sourceSets.gametest.output
+    manifest { attributes 'Implementation-Title': 'NomNomUwU hosted test fixtures', 'Implementation-Version': project.version }
+}
+
+dependencies {
+    // FML's UserdevLocator discovers external mod JARs by their neoforge.mods.toml resources.
+    packagedRuntimeRuntimeOnly files(productionJar.flatMap { it.archiveFile }, gametestJar.flatMap { it.archiveFile })
+}
+
+def verifyPackagedRuntime = tasks.register('verifyPackagedRuntime') {
+    group = 'verification'
+    description = 'Rejects source-directory shadowing before the packaged-JAR verification runs.'
+    dependsOn productionJar, gametestJar
+    doLast {
+        def runtimeFiles = sourceSets.packagedRuntime.runtimeClasspath.files.collect { it.canonicalFile }.toSet()
+        def sourceOutputs = files(sourceSets.main.output, sourceSets.gametest.output).files.collect { it.canonicalFile }.toSet()
+        if (!runtimeFiles.intersect(sourceOutputs).isEmpty() || runtimeFiles.any { it.isDirectory() }) {
+            throw new GradleException('Packaged verification must not include compiled source/resource directories.')
+        }
+        [productionJar, gametestJar].each { archive ->
+            def packaged = archive.get().archiveFile.get().asFile.canonicalFile
+            if (!packaged.isFile() || !runtimeFiles.contains(packaged)) {
+                throw new GradleException('Packaged verification is missing a required built mod JAR.')
+            }
+        }
+    }
+}
+
 neoForge {
-    version = '21.1.255'
+    version = targetNeoForgeVersion
     addModdingDependenciesTo sourceSets.gametest
+    addModdingDependenciesTo sourceSets.packagedRuntime
     mods {
         nomnomuwu { sourceSet sourceSets.main }
         nomnomuwu_test { sourceSet sourceSets.gametest }
@@ -41,24 +84,58 @@ neoForge {
         }
         gameTestServer {
             type = 'gameTestServer'
-            sourceSet = sourceSets.gametest
+            sourceSet = sourceSets.packagedRuntime
             gameDirectory = file('run-gametest')
-            loadedMods = [mods.nomnomuwu, mods.nomnomuwu_test]
+            loadedMods = []
+            taskBefore verifyPackagedRuntime
             systemProperty 'neoforge.enabledGameTestNamespaces', 'nomnomuwu_test'
             systemProperty 'nomnomuwu.testRun', 'true'
+            systemProperty 'nomnomuwu.packagedVerification', 'true'
+            systemProperties.put('nomnomuwu.expectedJar', productionJar.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
+            systemProperties.put('nomnomuwu.expectedFixtureJar', gametestJar.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
+            systemProperty 'nomnomuwu.runtimeProof', file('run-gametest/runtime-proof.json').absolutePath
         }
         clientSmoke {
             client()
-            sourceSet = sourceSets.gametest
+            sourceSet = sourceSets.packagedRuntime
             gameDirectory = file('run-client-smoke')
-            loadedMods = [mods.nomnomuwu, mods.nomnomuwu_test]
+            loadedMods = []
+            taskBefore verifyPackagedRuntime
             systemProperty 'nomnomuwu.clientSmoke', 'true'
+            systemProperty 'nomnomuwu.packagedVerification', 'true'
+            systemProperties.put('nomnomuwu.expectedJar', productionJar.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
+            systemProperties.put('nomnomuwu.expectedFixtureJar', gametestJar.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
+            systemProperty 'nomnomuwu.runtimeProof', file('run-client-smoke/runtime-proof.json').absolutePath
             programArguments.addAll('--width', '640', '--height', '480')
         }
     }
 }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+def compilerToolchainRecord = layout.buildDirectory.file('compiler-toolchain.json')
+def hostedVerification = providers.environmentVariable('CI').map { it.equalsIgnoreCase('true') }.orElse(false)
+tasks.named('compileJava', JavaCompile) {
+    outputs.file(compilerToolchainRecord)
+    inputs.property('hostedExactRuntime', hostedVerification)
+    doFirst {
+        def compiler = javaCompiler.get().metadata
+        if (compiler.languageVersion.asInt() != 21 ||
+                (hostedVerification.get() && compiler.javaRuntimeVersion != '21.0.13.1+2-LTS')) {
+            throw new GradleException('Hosted compilation requires Java 21 runtime 21.0.13.1+2-LTS.')
+        }
+    }
+    doLast {
+        def compiler = javaCompiler.get().metadata
+        def record = [java_language_version: compiler.languageVersion.asInt(),
+                      java_runtime_version: compiler.javaRuntimeVersion,
+                      jvm_version: compiler.jvmVersion,
+                      vendor: compiler.vendor,
+                      neoforge: targetNeoForgeVersion]
+        def destination = compilerToolchainRecord.get().asFile
+        destination.parentFile.mkdirs()
+        destination.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(record)) + '\n'
+    }
+}
 tasks.withType(Jar).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
