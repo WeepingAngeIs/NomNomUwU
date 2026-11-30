@@ -8,10 +8,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
 
 /** One operator screen for the server's food, milestone, and multiplayer settings. */
 final class NomSettingsScreen extends Screen {
@@ -36,18 +39,26 @@ final class NomSettingsScreen extends Screen {
 
     private final JsonObject values;
     private final Map<String, EditBox> inputs = new LinkedHashMap<>();
+    private final Map<String, String> drafts = new LinkedHashMap<>();
+    private final Map<AbstractWidget, Field> fieldWidgets = new LinkedHashMap<>();
     private final boolean canConfigure;
-    private int page;
-    private int left, top, panelWidth, panelHeight, rows;
+    private final BookUi.Turn turn = new BookUi.Turn();
+    private BookUi.Frame frame;
+    private BookUi.Rect formPage;
+    private BookButton saveButton;
+    private int page, rows, fieldsY;
     private String notice = "Only operators can save server settings.";
-    private boolean saving;
+    private boolean saving, noticeImportant;
 
     NomSettingsScreen(JsonObject snapshot) {
         super(Component.literal("NomNomUwU — Server settings"));
         values = UiJson.object(snapshot, "settings").deepCopy();
         canConfigure = UiJson.flag(snapshot, "canConfigure", false);
         String message = UiJson.text(snapshot, "message", "");
-        if (!message.isBlank()) notice = message;
+        if (!message.isBlank()) {
+            notice = message;
+            noticeImportant = true;
+        }
         for (Field field : FIELDS) {
             if (!values.has(field.key)) putParsed(field, field.fallback);
         }
@@ -58,65 +69,124 @@ final class NomSettingsScreen extends Screen {
         if (!message.isBlank()) {
             notice = message;
             saving = false;
+            noticeImportant = true;
+            updateSaveHelp();
         }
     }
 
     @Override
     protected void init() {
+        stashDrafts();
         captureInputs(false);
-        panelWidth = Math.min(590, width - 12);
-        panelHeight = Math.min(400, height - 12);
-        left = (width - panelWidth) / 2;
-        top = (height - panelHeight) / 2;
-        rows = Math.max(1, (panelHeight - 118) / 43);
-        page = Math.min(page, pages() - 1);
+        frame = BookUi.frame(width, height);
+        formPage = frame.spread() ? frame.rightPage() : frame.content();
+        fieldsY = formPage.y() + 19;
+        rows = Math.max(1, (formPage.height() - (frame.spread() ? 25 : 64)) / 35);
+        page = Math.max(0, Math.min(page, pages() - 1));
         buildWidgets();
     }
 
     private void buildWidgets() {
+        Field previousField = fieldWidgets.get(getFocused());
+        String previousButton = getFocused() instanceof Button button ? button.getMessage().getString() : "";
         clearWidgets();
+        setFocused(null);
         inputs.clear();
+        fieldWidgets.clear();
         int begin = page * rows;
         int end = Math.min(FIELDS.size(), begin + rows);
         for (int index = begin; index < end; index++) {
             Field field = FIELDS.get(index);
-            int y = top + 58 + (index - begin) * 43;
+            int y = fieldsY + (index - begin) * 35;
+            AbstractWidget widget;
             if (field.kind == Kind.BOOLEAN) {
-                addRenderableWidget(Button.builder(booleanLabel(field), button -> {
-                    values.addProperty(field.key, !UiJson.flag(values, field.key, Boolean.parseBoolean(field.fallback)));
-                    button.setMessage(booleanLabel(field));
-                }).bounds(left + 12, y + 12, panelWidth - 24, 18).build()).active = canConfigure;
+                BookButton toggle = BookButton.of(formPage.x() + 1, y + 12, formPage.width() - 2, 18,
+                        booleanLabel(field), button -> {
+                            values.addProperty(field.key, !UiJson.flag(values, field.key, Boolean.parseBoolean(field.fallback)));
+                            button.setMessage(booleanLabel(field));
+                            noticeImportant = false;
+                        }).tone(BookButton.Tone.RIBBON)
+                        .narration(Component.literal(field.label + ". " + field.help))
+                        .tooltip(Component.literal(field.label + ". " + field.help));
+                toggle.active = canConfigure;
+                widget = addRenderableWidget(toggle);
             } else if (field.kind == Kind.VISIBILITY) {
-                addRenderableWidget(Button.builder(Component.literal(displayValue(field)), button -> {
-                    String next = switch (UiJson.text(values, field.key, "targeted")) {
-                        case "targeted" -> "nearby";
-                        case "nearby" -> "off";
-                        default -> "targeted";
-                    };
-                    values.addProperty(field.key, next);
-                    button.setMessage(Component.literal(next));
-                }).bounds(left + 12, y + 12, panelWidth - 24, 18).build()).active = canConfigure;
+                BookButton visibility = BookButton.of(formPage.x() + 1, y + 12, formPage.width() - 2, 18,
+                        Component.literal(displayValue(field)), button -> {
+                            String next = switch (UiJson.text(values, field.key, "targeted")) {
+                                case "targeted" -> "nearby";
+                                case "nearby" -> "off";
+                                default -> "targeted";
+                            };
+                            values.addProperty(field.key, next);
+                            button.setMessage(Component.literal(next));
+                            noticeImportant = false;
+                        }).tone(BookButton.Tone.RIBBON)
+                        .narration(Component.literal(field.label + ". " + field.help + " Values cycle through targeted, nearby and off."))
+                        .tooltip(Component.literal(field.label + ". " + field.help + " Nearby shows all eligible visible players; off hides the bars."));
+                visibility.active = canConfigure;
+                widget = addRenderableWidget(visibility);
             } else {
-                EditBox input = new EditBox(font, left + 12, y + 12, panelWidth - 24, 18, Component.literal(field.label));
+                EditBox input = new EditBox(font, formPage.x() + 5, y + 17, formPage.width() - 10, 12,
+                        Component.literal(field.label + ". " + field.help));
                 input.setMaxLength(4096);
-                input.setValue(displayValue(field));
+                input.setValue(drafts.getOrDefault(field.key, displayValue(field)));
                 input.setEditable(canConfigure);
+                input.setBordered(false);
+                input.setTextColor(BookUi.INK);
+                input.setTextColorUneditable(BookUi.MUTED);
+                input.setTooltip(Tooltip.create(Component.literal(field.label + ". " + field.help)));
+                input.setResponder(raw -> {
+                    drafts.put(field.key, raw);
+                    noticeImportant = false;
+                });
                 inputs.put(field.key, input);
-                addRenderableWidget(input);
+                widget = addRenderableWidget(input);
             }
+            fieldWidgets.put(widget, field);
         }
-        Button previous = addRenderableWidget(Button.builder(Component.literal("<"), button -> changePage(-1))
-                .bounds(left + 12, top + panelHeight - 62, 26, 18).build());
+        BookUi.Rect content = frame.content();
+        int navY = frame.footerY();
+        BookButton previous = addRenderableWidget(BookButton.of(content.x(), navY, 90, 18,
+                Component.literal("Previous page"), button -> changePage(-1)).tone(BookButton.Tone.PAPER)
+                .narration(Component.literal("Previous settings page. Page Up also turns back."))
+                .tooltip(Component.literal("Previous page. Current text must be valid before the page can turn.")));
         previous.active = page > 0;
-        Button next = addRenderableWidget(Button.builder(Component.literal(">"), button -> changePage(1))
-                .bounds(left + panelWidth - 38, top + panelHeight - 62, 26, 18).build());
+        BookButton next = addRenderableWidget(BookButton.of(content.right() - 80, navY, 80, 18,
+                Component.literal("Next page"), button -> changePage(1)).tone(BookButton.Tone.RIBBON)
+                .narration(Component.literal("Next settings page. Page Down also turns forward."))
+                .tooltip(Component.literal("Next page. Current text must be valid before the page can turn.")));
         next.active = page + 1 < pages();
-        int half = (panelWidth - 28) / 2;
-        addRenderableWidget(Button.builder(Component.literal("Back to journal"), button -> NomClient.open("journal"))
-                .bounds(left + 12, top + panelHeight - 28, half, 20).build());
-        Button save = addRenderableWidget(Button.builder(Component.literal("Save server settings"), button -> save())
-                .bounds(left + 16 + half, top + panelHeight - 28, half, 20).build());
-        save.active = canConfigure;
+        int half = (content.width() - 6) / 2;
+        addRenderableWidget(BookButton.of(content.x(), navY + 22, half, 18,
+                Component.literal("Back to journal"), button -> onClose()).tone(BookButton.Tone.PAPER)
+                .narration(Component.literal("Return to the journal without saving unsaved edits. Escape also goes back."))
+                .tooltip(Component.literal("Return to the journal. Unsaved changes are not sent to the server.")));
+        saveButton = addRenderableWidget(BookButton.of(content.x() + half + 6, navY + 22, half, 18,
+                Component.literal("Save settings"), button -> save()).tone(BookButton.Tone.PLUM)
+                .narration(Component.literal("Operators only. Submit all settings together for server validation.")));
+        saveButton.active = canConfigure && !saving;
+        updateSaveHelp();
+        // Keep keyboard navigation on the newly created control, never a removed page's widget.
+        if (previousButton.equals("Next page")) setFocused(next.active ? next : previous);
+        else if (previousButton.equals("Previous page")) setFocused(previous.active ? previous : next);
+        else if (previousField != null) {
+            AbstractWidget restored = fieldWidgets.entrySet().stream()
+                    .filter(entry -> entry.getValue().key.equals(previousField.key))
+                    .map(Map.Entry::getKey).findFirst().orElse(null);
+            if (restored == null && !fieldWidgets.isEmpty()) restored = fieldWidgets.keySet().iterator().next();
+            if (restored != null) setFocused(restored);
+        }
+    }
+
+    private void updateSaveHelp() {
+        if (saveButton == null) return;
+        saveButton.active = canConfigure && !saving;
+        saveButton.tooltip(Component.literal("The server validates every setting together before applying any change. " + notice));
+    }
+
+    private void stashDrafts() {
+        inputs.forEach((key, input) -> drafts.put(key, input.getValue()));
     }
 
     private Component booleanLabel(Field field) {
@@ -148,7 +218,11 @@ final class NomSettingsScreen extends Screen {
         } catch (RuntimeException exception) {
             List.copyOf(values.keySet()).forEach(values::remove);
             before.entrySet().forEach(entry -> values.add(entry.getKey(), entry.getValue()));
-            if (reportErrors) notice = "Check the numbers on this page; lists use commas.";
+            if (reportErrors) {
+                notice = "Check the numbers on this page; lists use commas.";
+                noticeImportant = true;
+                updateSaveHelp();
+            }
             return false;
         }
     }
@@ -180,42 +254,151 @@ final class NomSettingsScreen extends Screen {
 
     private void changePage(int offset) {
         if (!captureInputs(true)) return;
-        page = Math.max(0, Math.min(pages() - 1, page + offset));
+        stashDrafts();
+        int next = Math.max(0, Math.min(pages() - 1, page + offset));
+        if (next == page) return;
+        turn.start(Integer.compare(next, page));
+        page = next;
         buildWidgets();
     }
 
     private void save() {
-        if (!canConfigure || saving || !captureInputs(true)) return;
+        if (!canConfigure || saving) return;
+        stashDrafts();
+        if (!captureAllDrafts()) return;
         JsonObject data = new JsonObject();
         data.add("values", values.deepCopy());
         NomNetwork.sendAction("settings", data);
         notice = "Waiting for the server to validate and save…";
         saving = true;
+        noticeImportant = true;
+        updateSaveHelp();
+    }
+
+    /** A resize can move a draft onto another page; Save validates the entire retained draft. */
+    private boolean captureAllDrafts() {
+        JsonObject before = values.deepCopy();
+        Field checking = null;
+        try {
+            for (Field field : FIELDS) {
+                String raw = drafts.get(field.key);
+                if (raw != null) {
+                    checking = field;
+                    putParsed(field, raw);
+                }
+            }
+            return true;
+        } catch (RuntimeException exception) {
+            List.copyOf(values.keySet()).forEach(values::remove);
+            before.entrySet().forEach(entry -> values.add(entry.getKey(), entry.getValue()));
+            notice = checking == null ? "Check your setting values before saving."
+                    : "Check " + checking.label + ". Numbers must be valid; lists use commas.";
+            noticeImportant = true;
+            if (checking != null) {
+                int targetPage = FIELDS.indexOf(checking) / Math.max(1, rows);
+                if (targetPage != page) turn.start(Integer.compare(targetPage, page));
+                page = targetPage;
+                buildWidgets();
+                EditBox input = inputs.get(checking.key);
+                if (input != null) setFocused(input);
+            }
+            updateSaveHelp();
+            return false;
+        }
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, width, height, 0xB0080B17);
-        graphics.fillGradient(left, top, left + panelWidth, top + panelHeight, 0xFC272441, 0xFC131D35);
-        graphics.fill(left, top, left + panelWidth, top + 2, NomJournalScreen.PINK);
-        graphics.drawString(font, "NomNomUwU · Server settings", left + 12, top + 11, NomJournalScreen.PINK, false);
-        graphics.drawWordWrap(font, Component.literal("Milestones, counted foods, and multiplayer defaults. Personal opt-outs always win."),
-                left + 12, top + 26, panelWidth - 24, NomJournalScreen.MUTED);
+        BookUi.drawBook(graphics, frame);
+        BookUi.title(graphics, font, frame, "NomNomUwU · Server settings");
         int begin = page * rows;
+        graphics.drawString(font, canConfigure ? "The keeper's kitchen rules" : "Server rules · read only",
+                formPage.x(), formPage.y() + 2, BookUi.PLUM, false);
+        if (!frame.spread()) {
+            graphics.pose().pushPose();
+            graphics.pose().translate(formPage.right() - 18, formPage.y() - 1, 0);
+            graphics.pose().scale(0.5F, 0.5F, 1);
+            BookUi.art(graphics, BookUi.Art.UTENSILS, 0, 0, 1);
+            graphics.pose().popPose();
+        }
+        BookUi.rule(graphics, formPage.x(), formPage.y() + 13, formPage.width());
         Field hovered = null;
         for (int index = begin; index < Math.min(FIELDS.size(), begin + rows); index++) {
             Field field = FIELDS.get(index);
-            int y = top + 58 + (index - begin) * 43;
-            graphics.drawString(font, font.plainSubstrByWidth(field.label, panelWidth - 24), left + 12, y, NomJournalScreen.INK, false);
-            graphics.drawString(font, font.plainSubstrByWidth(field.help, panelWidth - 24), left + 12, y + 32, NomJournalScreen.MUTED, false);
-            if (mouseX >= left + 12 && mouseX <= left + panelWidth - 12 && mouseY >= y && mouseY <= y + 41) hovered = field;
+            int y = fieldsY + (index - begin) * 35;
+            graphics.drawString(font, font.plainSubstrByWidth(field.label, formPage.width()), formPage.x(), y, BookUi.INK, false);
+            EditBox input = inputs.get(field.key);
+            if (input != null) drawInputPaper(graphics, input, y);
+            if (mouseX >= formPage.x() && mouseX < formPage.right() && mouseY >= y && mouseY < y + 32) hovered = field;
         }
-        graphics.drawCenteredString(font, (page + 1) + " / " + pages(), width / 2, top + panelHeight - 57, NomJournalScreen.MUTED);
-        graphics.drawString(font, font.plainSubstrByWidth(notice, panelWidth - 24), left + 12, top + panelHeight - 40, NomJournalScreen.MUTED, false);
+        Field focused = fieldWidgets.get(getFocused());
+        Field help = hovered != null ? hovered : focused;
+        String explanation = noticeImportant || help == null ? notice : help.label + ". " + help.help;
+        if (frame.spread()) drawGuidePage(graphics, explanation);
+        else {
+            int helpY = fieldsY + rows * 35 + 3;
+            BookUi.rule(graphics, formPage.x(), helpY - 3, formPage.width());
+            graphics.enableScissor(formPage.x(), helpY, formPage.right(), formPage.bottom());
+            graphics.drawWordWrap(font, Component.literal(explanation), formPage.x(), helpY,
+                    formPage.width(), BookUi.MUTED);
+            graphics.disableScissor();
+        }
+        BookUi.Rect content = frame.content();
+        String pageLabel = (page + 1) + " / " + pages();
+        int middleLeft = content.x() + 94;
+        int middleWidth = content.width() - 178;
+        graphics.drawString(font, pageLabel, middleLeft + (middleWidth - font.width(pageLabel)) / 2,
+                frame.footerY() + 5, BookUi.PAPER, false);
         super.render(graphics, mouseX, mouseY, partialTick);
-        if (hovered != null && mouseY >= top + 58 + ((FIELDS.indexOf(hovered) - begin) * 43) + 30) {
-            graphics.renderTooltip(font, Component.literal(hovered.help), mouseX, mouseY);
+        turn.render(graphics, frame);
+        if (hovered != null && mouseY < fieldsY + ((FIELDS.indexOf(hovered) - begin) * 35) + 11) {
+            graphics.renderTooltip(font, Component.literal(hovered.label + ". " + hovered.help), mouseX, mouseY);
+        } else if (!frame.spread() && formPage.contains(mouseX, mouseY) && mouseY >= fieldsY + rows * 35 + 3) {
+            graphics.renderTooltip(font, Component.literal(explanation), mouseX, mouseY);
         }
+    }
+
+    private void drawInputPaper(GuiGraphics graphics, EditBox input, int rowY) {
+        int x = formPage.x() + 1;
+        int y = rowY + 12;
+        int right = formPage.right() - 1;
+        int bottom = y + 18;
+        int border = input.isFocused() ? BookUi.PLUM : BookUi.BORDER;
+        graphics.fill(x, y, right, bottom, border);
+        graphics.fill(x + 1, y + 1, right - 1, bottom - 1, canConfigure ? 0xFFFFF9ED : 0xFFE8DFD0);
+        if (input.isFocused()) graphics.renderOutline(x - 1, y - 1, right - x + 2, bottom - y + 2, BookUi.GOLD);
+    }
+
+    private void drawGuidePage(GuiGraphics graphics, String explanation) {
+        BookUi.Rect page = frame.leftPage();
+        graphics.drawString(font, "A shared table", page.x(), page.y() + 2, BookUi.PLUM, false);
+        graphics.drawWordWrap(font, Component.literal("Milestones, counted foods and multiplayer defaults."),
+                page.x(), page.y() + 17, page.width(), BookUi.MUTED);
+        int scale = page.height() >= 215 ? 2 : 1;
+        int artY = page.y() + 48;
+        BookUi.art(graphics, BookUi.Art.UTENSILS, page.x() + (page.width() - scale * 32) / 2, artY, scale);
+        if (page.width() >= 180) {
+            BookUi.art(graphics, BookUi.Art.HEART, page.x() + 4, artY + 9, 1);
+            BookUi.art(graphics, BookUi.Art.LEAF, page.right() - 37, artY + 7, 1);
+        }
+        int helpY = Math.min(page.bottom() - 45, artY + scale * 32 + 15);
+        BookUi.rule(graphics, page.x(), helpY - 6, page.width());
+        graphics.enableScissor(page.x(), helpY, page.right(), page.bottom() - 15);
+        graphics.drawWordWrap(font, Component.literal(explanation), page.x(), helpY, page.width(), BookUi.INK);
+        graphics.disableScissor();
+        graphics.drawString(font, font.plainSubstrByWidth("Personal meal choices always win.", page.width()),
+                page.x(), page.bottom() - 10, BookUi.MUTED, false);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_PAGE_UP) { changePage(-1); return true; }
+        if (keyCode == GLFW.GLFW_KEY_PAGE_DOWN) { changePage(1); return true; }
+        if (!(getFocused() instanceof EditBox)) {
+            if (keyCode == GLFW.GLFW_KEY_HOME) { changePage(-pages()); return true; }
+            if (keyCode == GLFW.GLFW_KEY_END) { changePage(pages()); return true; }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -225,9 +408,22 @@ final class NomSettingsScreen extends Screen {
     }
 
     @Override
+    public Component getNarrationMessage() {
+        return Component.literal("NomNomUwU server settings. Page " + (page + 1) + " of " + pages() + ". "
+                + (canConfigure ? "Operator editing is available. " : "Read only; operator permission is required to save. ")
+                + "Use Tab to focus a setting and hear its full help. Page Up and Page Down change pages. "
+                + "All changes are validated together by the server. " + notice);
+    }
+
+    @Override
+    public void onClose() {
+        if (minecraft != null && minecraft.player != null && minecraft.getConnection() != null) NomClient.open("journal");
+        else super.onClose();
+    }
+
+    @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // This screen draws its own dim backdrop before its content. Screen.render calls
-        // renderBackground again before widgets; the vanilla blur would blur our text.
+        // BookUi owns the backdrop. Do not blur the already-rendered paper and controls.
     }
 
     @Override public boolean isPauseScreen() { return false; }

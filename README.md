@@ -14,6 +14,7 @@ The isolated Gradle module is `nomnomuwu/`. Development is on `codex/nomnomuwu-n
 | Stop receiving all meals immediately | Journal's receiving-meals toggle or `/nom allowfeeding off` |
 | Allow meals again | `/nom allowfeeding on` |
 | Hide hunger bars on your screen | Journal's local hunger-display toggle |
+| Reduce page animation | Journal's **Motion: on / Motion: reduced** button; saved locally |
 | Open the operator settings screen | `/nom settings` |
 
 Nearby strangers may feed you by default. A first-login notice explains this and provides a clickable opt-out. Your preference persists through death and server restarts, applies to both feeding and sharing, and is read again for every attempted meal. Changing the server's default does not overwrite existing players' choices.
@@ -35,6 +36,28 @@ There is no old-heart migration, automatic world reset, or automatic replacement
 ## Journal and cookbook
 
 The journal has **Tried**, **Discover**, **Cookbook**, and **Together** tabs, search and paging, effective progress, current bonus hearts, and the next threshold. Unknown foods are grouped by source-mod category with discovery hints by default. The server can reveal untried names instead.
+
+The beta.2 visual addendum presents these sections as an illustrated cookbook:
+cream paper, a plum binding with stitched trim, pastel bookmark controls, and
+new food illustrations drawn directly by the client. It uses a two-page spread
+when the logical GUI is at least 440×280, and a compact single page at smaller
+sizes. Text keeps its normal Minecraft size. The recipe and operator settings
+screens use the same book treatment.
+
+Page changes have a brief 180 ms paper-corner curl. **Reduced motion** disables
+the turn animation immediately and is remembered alongside the local hunger-bar
+preference. Interactive positions remain fixed during animation. Keyboard focus
+is visibly outlined, and recipe entries are keyboard-activatable controls.
+These presentation preferences do not change server progression or permissions.
+See [artwork provenance](nomnomuwu/ARTWORK.md) for the inspected reference and
+original artwork scope.
+
+Use **Ctrl+F** to focus search, **Tab / Shift+Tab** to navigate controls, and
+**Enter / Space** to open a focused revealed recipe. Outside the search field,
+**Left / Right / Page Up / Page Down** turn pages, **Home / End** jump to the
+first or last page, and **1–4** select a chapter. Recipe details also support
+arrow keys, Page Up / Page Down, Home / End, and Escape back to the cookbook.
+Together puts the feeding and sharing instructions before its achievement list.
 
 The cookbook reveals a food's static server recipes after that player tastes its output. Untasted recipe ingredients and output IDs are not included in the journal snapshot. Revealed entries list ingredient alternatives, recipe type, and output amount. Complex machinery, custom recipe conditions, and recipes with dynamic outputs may still need that mod's own interface.
 

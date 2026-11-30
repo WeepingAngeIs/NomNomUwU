@@ -1,6 +1,6 @@
 # Screenshot and test evidence
 
-## Existing tested build
+## Original beta.1 baseline
 
 - Hosted run: https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46506790692
 - Tested commit: `2f9110826dda91fe84c12703c5e401e7529de9b1`
@@ -43,12 +43,18 @@ fixture images do not close these gaps.
 
 ## Future batches
 
+The beta.2 cookbook addendum extends the actual-client capture set to the book
+tabs, revealed recipe, shared-meal controls, settings, keyboard focus, reduced
+motion, and multiple GUI sizes/scales. Its artifact manifest identifies the
+new tested commit, exact JAR, run, viewport, and scope for each capture. The
+beta.1 run above is historical evidence and is not proof of the new book UI.
+
 The existing workflow now collects one `NomNomUwU-evidence` artifact using
 `scripts/collect_evidence.py`. It contains original allowlisted PNGs, an index,
 per-capture hashes, concise headless results, client-smoke results, and exact
 run/commit/JAR provenance. Missing or failed steps are labeled explicitly.
 Raw debug/launcher logs and world/player data are excluded.
 
-The evidence-collection change itself does not rebuild or retest the JAR. The
-tested commit above remains the provenance for the delivered beta until a new
-hosted verification run produces a different artifact.
+The earlier evidence-collection change did not rebuild or retest beta.1. The
+cookbook visual addendum requires a new hosted build and client verification;
+use that new run's manifest and JAR fingerprint for beta.2.

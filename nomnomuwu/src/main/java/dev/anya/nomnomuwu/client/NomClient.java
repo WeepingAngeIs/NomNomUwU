@@ -44,6 +44,7 @@ public final class NomClient {
     private static double hungerRange = 8;
     private static String hungerVisibility = "targeted";
     private static boolean showHunger = true;
+    private static boolean reducedMotion;
     private static boolean preferencesLoaded;
 
     private NomClient() {}
@@ -104,9 +105,33 @@ public final class NomClient {
     static void toggleHunger() {
         loadPreferences();
         showHunger = !showHunger;
+        savePreferences();
+    }
+
+    public static boolean reducedMotion() {
+        loadPreferences();
+        return reducedMotion;
+    }
+
+    public static void toggleReducedMotion() {
+        loadPreferences();
+        reducedMotion = !reducedMotion;
+        savePreferences();
+    }
+
+    /** Reloads only local display choices; it never changes a server or player record. */
+    public static void reloadPreferences() {
+        preferencesLoaded = false;
+        showHunger = true;
+        reducedMotion = false;
+        loadPreferences();
+    }
+
+    private static void savePreferences() {
         Properties values = new Properties();
         values.setProperty("showHungerBars", Boolean.toString(showHunger));
-        Path file = preferencesPath();
+        values.setProperty("reducedMotion", Boolean.toString(reducedMotion));
+        Path file = preferenceFile();
         try {
             Files.createDirectories(file.getParent());
             try (Writer writer = Files.newBufferedWriter(file)) {
@@ -117,19 +142,20 @@ public final class NomClient {
         }
     }
 
-    private static Path preferencesPath() {
+    public static Path preferenceFile() {
         return FMLPaths.CONFIGDIR.get().resolve("nomnomuwu-client.properties");
     }
 
     private static void loadPreferences() {
         if (preferencesLoaded) return;
         preferencesLoaded = true;
-        Path file = preferencesPath();
+        Path file = preferenceFile();
         if (!Files.isRegularFile(file)) return;
         Properties values = new Properties();
         try (Reader reader = Files.newBufferedReader(file)) {
             values.load(reader);
             showHunger = Boolean.parseBoolean(values.getProperty("showHungerBars", "true"));
+            reducedMotion = Boolean.parseBoolean(values.getProperty("reducedMotion", "false"));
         } catch (IOException ignored) { }
     }
 
