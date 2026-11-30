@@ -1,0 +1,60 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+group = 'dev.anya.nomnomuwu'
+version = '0.1.0-beta.1'
+base { archivesName = 'NomNomUwU-1.21.1-neoforge' }
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    gametestImplementation.extendsFrom implementation
+    gametestRuntimeOnly.extendsFrom runtimeOnly
+}
+
+neoForge {
+    version = '21.1.255'
+    addModdingDependenciesTo sourceSets.gametest
+    mods {
+        nomnomuwu { sourceSet sourceSets.main }
+        nomnomuwu_test { sourceSet sourceSets.gametest }
+    }
+    runs {
+        client {
+            client()
+            loadedMods = [mods.nomnomuwu]
+        }
+        server {
+            server()
+            programArgument '--nogui'
+            loadedMods = [mods.nomnomuwu]
+        }
+        gameTestServer {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gametest
+            gameDirectory = file('run-gametest')
+            loadedMods = [mods.nomnomuwu, mods.nomnomuwu_test]
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'nomnomuwu_test'
+            systemProperty 'nomnomuwu.testRun', 'true'
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.withType(Jar).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+tasks.named('jar') {
+    manifest { attributes 'Implementation-Title': 'NomNomUwU', 'Implementation-Version': project.version }
+}
