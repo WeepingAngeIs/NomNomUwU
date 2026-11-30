@@ -22,6 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+          cache-read-only: false
       - name: Compile production and separate test mod
         run: gradle :nomnomuwu:build :nomnomuwu:gametestClasses --stacktrace
       - name: Disposable hosted GameTest world
@@ -29,6 +30,17 @@ jobs:
           mkdir -p nomnomuwu/run-gametest
           echo 'eula=true' > nomnomuwu/run-gametest/eula.txt
           gradle :nomnomuwu:runGameTestServer --stacktrace
+      - name: Render journal and settings in disposable hosted client
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb libgl1-mesa-dri
+          fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' gradle :nomnomuwu:runClientSmoke --stacktrace
+          test -f nomnomuwu/run-client-smoke/smoke-result.json
       - name: Audit production JAR and capture provenance
         run: |
           python3 - <<'PY'
@@ -62,5 +74,8 @@ jobs:
             nomnomuwu/run-gametest/logs/
             nomnomuwu/run-gametest/*.xml
             nomnomuwu/build/reports/
+            nomnomuwu/run-client-smoke/smoke-result.json
+            nomnomuwu/run-client-smoke/screenshots/*.png
+            nomnomuwu/run-client-smoke/logs/latest.log
           if-no-files-found: ignore
           retention-days: 30

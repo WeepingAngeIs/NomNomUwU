@@ -6,6 +6,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.Optional;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -14,13 +16,12 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
-import net.minecraft.world.item.BowlFoodItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
@@ -80,15 +81,15 @@ public final class FoodInteractions {
         try { food = original.getFoodProperties(recipient); }
         catch (RuntimeException ex) { return refuse(giver, Result.UNSUPPORTED, "This food needs its own eating interaction."); }
         if (!validFood(food)) return refuse(giver, Result.UNSUPPORTED, "This food has unsupported nutrition values; eat it normally.");
-        boolean unsafe;
         ItemStack container;
         try {
-            unsafe = !standardUse(original.getItem()) || hasUnsafeEffects(food);
+            if (!standardUse(original.getItem())) return refuse(giver, Result.UNSUPPORTED, "This special food must be eaten normally.");
             container = remainder(original, food);
+            food = freezeSafeFood(food);
         } catch (RuntimeException ex) {
             return refuse(giver, Result.UNSUPPORTED, "This food's effects could not be checked; eat it normally.");
         }
-        if (unsafe) return refuse(giver, Result.UNSUPPORTED, "This special food must be eaten normally.");
+        if (food == null) return refuse(giver, Result.UNSUPPORTED, "This special food must be eaten normally.");
         if (share && (!food.effects().isEmpty() || !sameFoodValues(food, original, giver))) return refuse(giver, Result.UNSUPPORTED, "Only ordinary, effect-free meals can be split.");
         if (!recipient.canEat(food.canAlwaysEat()) || (share && (!giver.getFoodData().needsFood() || !recipient.getFoodData().needsFood()))) {
             return refuse(giver, Result.FULL, share ? "Both players need room for half a meal." : "This player is already full.");
@@ -112,10 +113,11 @@ public final class FoodInteractions {
                 giver.displayClientMessage(Component.literal("Shared a meal with " + recipient.getScoreboardName() + "."), true);
                 recipient.displayClientMessage(Component.literal(giver.getScoreboardName() + " shared a meal with you."), true);
             } else {
-                // Native, whitelisted consumption executes beneficial effects ONCE on the recipient.
-                // The independent one-item stack cannot overwrite the recipient's held item.
-                ItemStack leftover = original.copy().finishUsingItem(recipient.level(), recipient);
-                returnContainer(giver, leftover);
+                // Execute the exact properties approved above through native Player.eat.
+                // Re-entering Item.finishUsingItem would re-read dynamic properties/suppliers.
+                // Conversions were captured separately; no recipient inventory slot is touched.
+                recipient.eat(recipient.level(), original.copy(), food);
+                returnContainer(giver, container);
                 NomProgress.onConsumed(recipient, original);
                 NomProgress.recordFeeding(giver, recipient);
                 giver.displayClientMessage(Component.literal("Fed " + recipient.getScoreboardName() + "."), true);
@@ -148,14 +150,17 @@ public final class FoodInteractions {
         } catch (RuntimeException ex) { return false; }
     }
 
-    private static boolean hasUnsafeEffects(FoodProperties food) {
+    private static FoodProperties freezeSafeFood(FoodProperties food) {
+        var effects = new ArrayList<FoodProperties.PossibleEffect>();
         for (FoodProperties.PossibleEffect possible : food.effects()) {
-            var effect = possible.effect().getEffect().value();
+            MobEffectInstance captured = possible.effect();
+            var effect = captured.getEffect().value();
             var id = BuiltInRegistries.MOB_EFFECT.getKey(effect);
             if (id == null || !id.getNamespace().equals("minecraft") || effect.getCategory() != MobEffectCategory.BENEFICIAL
-                    || !Float.isFinite(possible.probability()) || possible.probability() < 0 || possible.probability() > 1) return true;
+                    || !Float.isFinite(possible.probability()) || possible.probability() < 0 || possible.probability() > 1) return null;
+            effects.add(new FoodProperties.PossibleEffect(() -> new MobEffectInstance(captured), possible.probability()));
         }
-        return false;
+        return new FoodProperties(food.nutrition(), food.saturation(), food.canAlwaysEat(), food.eatSeconds(), Optional.empty(), effects);
     }
 
     private static boolean standardUse(Item item) {
@@ -163,13 +168,13 @@ public final class FoodInteractions {
             try {
                 Method method = type.getMethod("finishUsingItem", ItemStack.class, Level.class, LivingEntity.class);
                 Class<?> owner = method.getDeclaringClass();
-                return owner == Item.class || owner == BowlFoodItem.class;
+                return owner == Item.class;
             } catch (ReflectiveOperationException ex) { return false; }
         });
     }
 
     private static ItemStack remainder(ItemStack stack, FoodProperties food) {
-        return food.usingConvertsTo().map(ItemStack::copy).orElseGet(() -> stack.getItem() instanceof BowlFoodItem ? new ItemStack(Items.BOWL) : ItemStack.EMPTY);
+        return food.usingConvertsTo().map(ItemStack::copy).orElse(ItemStack.EMPTY);
     }
 
     private static void giveHalf(ServerPlayer player, FoodProperties food, NomData data) {

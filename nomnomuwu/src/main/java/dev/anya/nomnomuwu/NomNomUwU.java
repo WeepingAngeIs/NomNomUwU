@@ -21,7 +21,7 @@ public final class NomNomUwU {
 
     public NomNomUwU(IEventBus modBus) {
         modBus.addListener(NomNetwork::register);
-        NeoForge.EVENT_BUS.addListener(FoodInteractions::onInteract);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, FoodInteractions::onInteract);
         NeoForge.EVENT_BUS.addListener(this::consumed);
         NeoForge.EVENT_BUS.addListener(this::commands);
         NeoForge.EVENT_BUS.addListener(this::started);
@@ -41,7 +41,7 @@ public final class NomNomUwU {
     private void stopped(ServerStoppedEvent event) { FoodInteractions.clearCooldowns(); NomNetwork.clear(); }
     private void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        NomProgress.applyHearts(player);
+        NomProgress.refresh(player);
         var data = NomData.get(player.getServer());
         var record = data.player(player.getUUID());
         if (!record.introduced) {

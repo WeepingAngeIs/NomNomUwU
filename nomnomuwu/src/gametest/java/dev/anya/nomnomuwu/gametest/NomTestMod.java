@@ -20,6 +20,7 @@ public final class NomTestMod {
     public static final String ID = "nomnomuwu_test";
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
     public static final AtomicInteger CUSTOM_FINISH_CALLS = new AtomicInteger();
+    public static final AtomicInteger ALTERNATING_EFFECT_READS = new AtomicInteger();
     public static final DeferredItem<Item> ODD_MEAL = ITEMS.register("odd_meal",
             () -> new Item(new Item.Properties().food(new FoodProperties.Builder()
                     .nutrition(5).saturationModifier(0.4F).build())));
@@ -33,6 +34,13 @@ public final class NomTestMod {
     public static final DeferredItem<Item> CUSTOM_MEAL = ITEMS.register("custom_meal",
             () -> new CustomMeal(new Item.Properties().food(new FoodProperties.Builder()
                     .nutrition(4).saturationModifier(0.3F).build())));
+    public static final DeferredItem<Item> CHANGING_EFFECT_MEAL = ITEMS.register("changing_effect_meal",
+            () -> new Item(new Item.Properties().food(new FoodProperties.Builder()
+                    .nutrition(4).saturationModifier(0.3F)
+                    .effect(() -> new MobEffectInstance(
+                            ALTERNATING_EFFECT_READS.getAndIncrement() == 0
+                                    ? MobEffects.MOVEMENT_SPEED : MobEffects.POISON,
+                            200, 0), 1.0F).build())));
 
     public NomTestMod(IEventBus bus) {
         ITEMS.register(bus);

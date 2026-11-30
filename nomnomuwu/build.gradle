@@ -47,6 +47,14 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', 'nomnomuwu_test'
             systemProperty 'nomnomuwu.testRun', 'true'
         }
+        clientSmoke {
+            client()
+            sourceSet = sourceSets.gametest
+            gameDirectory = file('run-client-smoke')
+            loadedMods = [mods.nomnomuwu, mods.nomnomuwu_test]
+            systemProperty 'nomnomuwu.clientSmoke', 'true'
+            programArguments.addAll('--width', '640', '--height', '480')
+        }
     }
 }
 

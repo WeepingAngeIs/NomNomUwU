@@ -211,6 +211,25 @@ public final class NomGameTests {
     }
 
     @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
+    public static void changingEffectSupplierCannotReplaceValidatedEffect(GameTestHelper h) {
+        Pair p = pair(h, "freezeeffect");
+        p.giver.setItemInHand(InteractionHand.MAIN_HAND,
+                new ItemStack(NomTestMod.CHANGING_EFFECT_MEAL.get(), 2));
+        // Registry synchronization can inspect food components before tests start.
+        // Reset immediately before the interaction under test.
+        NomTestMod.ALTERNATING_EFFECT_READS.set(0);
+        p.giver.interactOn(p.recipient, InteractionHand.MAIN_HAND);
+        eq(h, p.giver.getMainHandItem().getCount(), 1, "one checked meal consumed");
+        eq(h, food(p.recipient), 9, "checked food nutrition applied");
+        check(h, p.recipient.hasEffect(MobEffects.MOVEMENT_SPEED), "validated beneficial effect applied");
+        check(h, !p.recipient.hasEffect(MobEffects.POISON), "later poison value cannot replace validated effect");
+        check(h, !p.giver.hasEffect(MobEffects.MOVEMENT_SPEED), "checked effect applies only to recipient");
+        eq(h, NomTestMod.ALTERNATING_EFFECT_READS.get(), 1,
+                "mod-supplied effect factory evaluated once and its result frozen");
+        h.succeed();
+    }
+
+    @GameTest(templateNamespace = NomTestMod.ID, template = "empty", timeoutTicks = 100)
     public static void eligibilityRejectsRangeFullnessAndNonfoodBeforeConsume(GameTestHelper h) {
         Pair p = pair(h, "eligible");
         p.giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD, 2));

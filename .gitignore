@@ -2,5 +2,6 @@
 **/build/
 **/run/
 **/run-gametest/
+**/run-client-smoke/
 *.log
 .idea/
