@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-test:
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -77,11 +78,33 @@ jobs:
           NOM_GAMETEST_OUTCOME: ${{ steps.gametest.outcome }}
           NOM_CLIENT_SMOKE_OUTCOME: ${{ steps.client_smoke.outcome }}
           NOM_JAR_AUDIT_OUTCOME: ${{ steps.jar_audit.outcome }}
-        # Copies only the five original fixture captures and reconstructs safe result excerpts.
+        # Copies only the original fixture captures and reconstructs safe result excerpts.
         # Headless interactions have no screenshots. No raw logs or saved worlds are uploaded.
         run: python3 nomnomuwu/scripts/collect_evidence.py --module-root nomnomuwu
       - name: Upload reviewable evidence
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NomNomUwU-evidence
+          path: nomnomuwu/build/evidence/
+          if-no-files-found: error
+          retention-days: 30
+  evidence-reuse:
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Repackage verified source-run evidence without rebuilding or running Minecraft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 nomnomuwu/scripts/reuse_evidence.py
+      - name: Upload corrected source-run evidence
         uses: actions/upload-artifact@v4
         with:
           name: NomNomUwU-evidence

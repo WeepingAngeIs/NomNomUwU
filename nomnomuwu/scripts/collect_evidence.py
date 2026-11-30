@@ -2,6 +2,7 @@
 """Package existing allowlisted evidence; never build, launch Minecraft, or rerun tests."""
 
 import argparse
+from decimal import Decimal
 import hashlib
 import json
 import math
@@ -129,12 +130,14 @@ def main():
         with log_file.open("rb") as stream:
             stream.seek(max(0, log_file.stat().st_size - 4_194_304))
             log = stream.read().decode("utf-8", errors="replace")
-    completed = re.findall(r"\b(\d+) GAME TESTS COMPLETE IN ([0-9]+(?:\.[0-9]+)?) s\b", log)
+    completed = re.findall(r"\b(\d+) GAME TESTS COMPLETE IN\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s)\b", log)
     passed = re.findall(r"\bAll (\d+) required tests passed\b", log)
     failed = re.findall(r"\b(\d+) required tests failed\b", log, flags=re.IGNORECASE)
     headless = dict(expected_required_tests=EXPECTED_TESTS, workflow_step_outcome=outcome("NOM_GAMETEST_OUTCOME"),
                     completed_tests=int(completed[-1][0]) if completed else None,
-                    duration_seconds=float(completed[-1][1]) if completed else None,
+                    duration_reported=completed[-1][1] if completed else None,
+                    duration_unit=completed[-1][2] if completed else None,
+                    duration_seconds=float(Decimal(completed[-1][1]) / (1000 if completed[-1][2] == "ms" else 1)) if completed else None,
                     passed_required_tests=int(passed[-1]) if passed else None,
                     failed_required_tests=int(failed[-1]) if failed else None,
                     screenshots=[], scope="Headless server GameTests with simulated server-side player actors; no graphical clients.")
@@ -269,7 +272,7 @@ def main():
     write_json("results/client-smoke.json", client)
     selected = [f"Headless GameTests: {headless['status']}."]
     if completed:
-        selected.append(f"{headless['completed_tests']} GAME TESTS COMPLETE IN {headless['duration_seconds']} s.")
+        selected.append(f"{headless['completed_tests']} GAME TESTS COMPLETE IN {headless['duration_reported']} {headless['duration_unit']}.")
     if passed:
         selected.append(f"All {headless['passed_required_tests']} required tests passed.")
     if failed:
