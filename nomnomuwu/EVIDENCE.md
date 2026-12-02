@@ -1,6 +1,30 @@
 # Screenshot and test evidence
 
-## Current user-authorized narration close/reopen follow-up
+## Current confirmed book-close narration fix
+
+The requested close/interruption check in run `46933614365`, commit
+`53c1b5ab5aac816d42dc1ebb4dbd0de9d17b85ac`, demonstrated that beta.4 kept
+speaking after Escape returned to the world; no native clear call occurred.
+Correct only `NomJournalScreen.removed()` to clear native narration, and bump
+production to beta.5. Build this candidate only on the standard free hosted
+workflow, marker `[narration-close-fix]`, then rerun the failed Escape/Done and
+reopen sequence with the same continuous-audio gate. The fixture still may not
+stop or mute speech itself; the normal production lifecycle must do so.
+
+Audit every production JAR entry against the exact beta.4 archive. Only the
+book screen class/associated line tables and version metadata may differ.
+Keep gameplay, progression, hearts, server settings, reduced motion and assets
+unchanged. Both runtime proofs must identify the newly built beta.5 archive,
+its real size/hash and this build's source commit/run. Previous beta.4 results
+retain their original identity; do not label them as beta.5 runtime tests.
+
+Preserve the green narration and two-client evidence byte-for-byte. Also keep
+the original failed beta.4 WAV, PNGs and diagnostics with their own failed run
+and incomplete-proof status, excluding only a duplicate nested green bundle.
+Do not rerun unrelated passing checks. Keep exact target/dependency pins, work
+solo, and use no EMI, local launch, TEST/live/user PC, deployment, merge or release.
+
+## Original beta.4 close/reopen verification scope (failed baseline)
 
 Work solo on the existing isolated branch with marker `[narration-interruption]`.
 Reuse the unchanged beta.4 production JAR and complete green narration evidence

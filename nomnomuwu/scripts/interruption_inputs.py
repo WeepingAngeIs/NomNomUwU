@@ -53,6 +53,30 @@ def fetch():
               'prior_narration': {'run_id': str(PRIOR_RUN), 'commit': PRIOR_COMMIT, 'rerun': False},
               'prior_connected_steps': 38, 'prior_original_connected_captures': 27,
               'emi': {'installed': False, 'reason': 'No exact already-approved binary/source/checksum established.'}}
+    if os.environ.get('NOM_NARRATION_CLOSE_FIX') == 'true':
+        failure_run, failure_commit = 46933614365, '53c1b5ab5aac816d42dc1ebb4dbd0de9d17b85ac'
+        failure_sha = 'f98d312248e0bf6f9567ae145e4c8a6a22bb9b24a6938e0407cba935c5af377c'
+        failed = request(f'actions/runs/{failure_run}')
+        require(failed['head_sha'] == failure_commit and failed['status'] == 'completed'
+                and failed['conclusion'] == 'failure', 'EXPECTED_BASELINE_FAILURE_UNAVAILABLE')
+        metadata = request('actions/artifacts/15636045981')
+        require(metadata['name'] == 'NomNomUwU-evidence' and not metadata['expired']
+                and metadata['workflow_run']['id'] == failure_run, 'BASELINE_FAILURE_ARTIFACT_MISMATCH')
+        data = request('actions/artifacts/15636045981/zip', binary=True)
+        require(hashlib.sha256(data).hexdigest() == failure_sha, 'BASELINE_FAILURE_ARCHIVE_HASH_MISMATCH')
+        extract(data, DEST / 'failure-source')
+        failure_dest = DEST / 'beta4-close-failure'; failure_dest.mkdir()
+        for name in ('results', 'audio', 'screenshots'):
+            if (DEST / 'failure-source' / name).is_dir():
+                shutil.copytree(DEST / 'failure-source' / name, failure_dest / name)
+        for name in ('manifest.json', 'index.md'):
+            shutil.copyfile(DEST / 'failure-source' / name, failure_dest / name)
+        record['baseline_failure'] = {'run_id': str(failure_run), 'commit': failure_commit,
+                                      'artifact_id': 15636045981, 'archive_sha256': failure_sha,
+                                      'scope': 'Original beta.4 failed Escape-close test; incomplete runtime proof, not passing evidence',
+                                      'nested_green_evidence_preserved_at': '../prior-narration',
+                                      'files': {str(p.relative_to(failure_dest)): hashlib.sha256(p.read_bytes()).hexdigest()
+                                                for p in failure_dest.rglob('*') if p.is_file()}}
     (DEST / 'input-provenance.json').write_text(json.dumps(record, indent=2) + '\n')
     print('NOMNOM_INTERRUPTION_INPUTS_VERIFIED retained_narration_run=' + str(PRIOR_RUN) + ' sha256=' + SHA)
 

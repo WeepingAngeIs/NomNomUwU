@@ -66,6 +66,14 @@ public final class NomJournalScreen extends Screen {
     public float pageTurnProgress() { return turn.progress(); }
 
     @Override
+    public void removed() {
+        super.removed();
+        // The base screen close returns to the world without clearing native speech.
+        // Stop this book's utterance when its screen leaves the active UI lifecycle.
+        minecraft.getNarrator().clear();
+    }
+
+    @Override
     protected void init() {
         book = BookUi.frame(width, height);
         tabButtons.clear();

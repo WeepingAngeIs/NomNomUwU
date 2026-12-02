@@ -40,9 +40,10 @@ import net.neoforged.neoforge.internal.versions.neoforge.NeoForgeVersion;
 public final class NarrationRuntimeProof {
     private static String productionSha;
     private static long productionBytes;
-    private static final String VERSION = "0.1.0-beta.4";
+    private static final boolean CLOSE_FIX = Boolean.getBoolean("nomnomuwu.narrationCloseFix");
+    private static final String VERSION = CLOSE_FIX ? "0.1.0-beta.5" : "0.1.0-beta.4";
     private static final String PRODUCTION_FILE = "NomNomUwU-1.21.1-neoforge-" + VERSION + ".jar";
-    private static final String FIXTURE_FILE = "NomNomUwU-narration-fixtures-" + VERSION + ".jar";
+    private static final String FIXTURE_FILE = "NomNomUwU-narration-fixtures-0.1.0-beta.4.jar";
     private static final String FIXTURE_ID = "nomnomuwu_narration";
     private static final String REPOSITORY = "WeepingAngeIs/NomNomUwU";
     private static final String JAVA_RUNTIME = "21.0.13.1+2-LTS";
@@ -139,13 +140,19 @@ public final class NarrationRuntimeProof {
         require(expected.get("repository").getAsString().equals(REPOSITORY)
                 && expected.get("commit").getAsString().equals(harnessCommit)
                 && expected.get("run_id").getAsString().equals(run)
-                && !expected.get("rebuilt").getAsBoolean(), "CANDIDATE_BUILD_PROVENANCE_MISMATCH");
+                && expected.get("rebuilt").getAsBoolean() == CLOSE_FIX, "CANDIDATE_BUILD_PROVENANCE_MISMATCH");
         JsonObject expectedJar = expected.getAsJsonObject("production_jar");
         require(expectedJar.get("file").getAsString().equals(PRODUCTION_FILE)
                 && expectedJar.get("version").getAsString().equals(VERSION), "CANDIDATE_ARCHIVE_NAME_MISMATCH");
         productionSha = expectedJar.get("sha256").getAsString();
         productionBytes = expectedJar.get("bytes").getAsLong();
-        require(productionSha.equals("a74cb2f9e732e62ba6842b7b157c1f8de0bad2832b495012dee500a75bb2eca3")
+        if (CLOSE_FIX) {
+            require(productionSha.matches("[0-9a-f]{64}") && productionBytes > 0 && productionBytes < 2_000_000
+                    && expected.get("only_book_close_and_version_changed").getAsBoolean()
+                    && expected.getAsJsonObject("production_source").get("commit").getAsString().equals(harnessCommit)
+                    && expected.getAsJsonObject("production_source").get("run_id").getAsString().equals(run),
+                    "CLOSE_FIX_BUILD_AUDIT_INVALID");
+        } else require(productionSha.equals("a74cb2f9e732e62ba6842b7b157c1f8de0bad2832b495012dee500a75bb2eca3")
                 && productionBytes == 131039, "CANDIDATE_FINGERPRINT_INVALID");
 
         productionPath = expectedArchive("nomnomuwu.expectedJar", PRODUCTION_FILE);
@@ -163,7 +170,7 @@ public final class NarrationRuntimeProof {
         requireArchive(ModList.get().getModFileById("nomnomuwu").getFile().getFilePath(), productionPath);
         var fixtureContainer = ModList.get().getModContainerById(FIXTURE_ID)
                 .orElseThrow(() -> new ProbeFailure("FIXTURE_MOD_MISSING"));
-        require(fixtureContainer.getModInfo().getVersion().toString().equals(VERSION), "LOADED_FIXTURE_VERSION_MISMATCH");
+        require(fixtureContainer.getModInfo().getVersion().toString().equals("0.1.0-beta.4"), "LOADED_FIXTURE_VERSION_MISMATCH");
         requireArchive(ModList.get().getModFileById(FIXTURE_ID).getFile().getFilePath(), fixturePath);
 
         JsonObject mod;
@@ -190,9 +197,9 @@ public final class NarrationRuntimeProof {
         origin.add("code_sources", origins);
         JsonObject productionSource = new JsonObject();
         productionSource.addProperty("repository", REPOSITORY);
-        productionSource.addProperty("commit", "1580f7e2c94e42e3b39373f05bcdbb8ae94f117d");
-        productionSource.addProperty("run_id", "46835293160");
-        productionSource.addProperty("reused_without_rebuild", true);
+        productionSource.addProperty("commit", CLOSE_FIX ? harnessCommit : "1580f7e2c94e42e3b39373f05bcdbb8ae94f117d");
+        productionSource.addProperty("run_id", CLOSE_FIX ? run : "46835293160");
+        productionSource.addProperty("reused_without_rebuild", !CLOSE_FIX);
         JsonObject harnessSource = new JsonObject();
         harnessSource.addProperty("repository", REPOSITORY);
         harnessSource.addProperty("commit", harnessCommit);

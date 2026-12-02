@@ -10,6 +10,8 @@ import wave
 import run_narration as base
 from interruption_inputs import verify
 from narration_inputs import SHA, REPO
+if os.environ.get('NOM_NARRATION_CLOSE_FIX') == 'true':
+    from narration_close_candidate import verify
 
 ROOT, RUN, SHARED, AUDIO = base.ROOT, base.RUN, base.SHARED, base.AUDIO
 require, read, write = base.require, base.read, base.write
@@ -108,6 +110,7 @@ def active_speech(capture, phase, required_term):
 
 def close_and_measure(capture, number, action):
     ack = input_command(number, action)
+    write(SHARED / (action + '-input.json'), ack)
     facts = ack['facts']; closed_at = facts['closeKeyEpochMs'] / 1000
     require(facts['screen'] == 'world' and facts['networkConnected'], 'CLOSE_ACK_NOT_CONNECTED_WORLD')
     until(lambda: capture.snapshot()[-1]['arrival_epoch_seconds'] >= closed_at + 4.5,
@@ -170,8 +173,9 @@ def prepare():
 
 def main():
     prepare(); capture = None
+    identity = read(base.DEST / 'input-provenance.json')
     outcome = {'status': 'failed', 'scope': 'Native Escape/Done screen-close interruption and reopen in one real connected client',
-               'production_rebuilt': False, 'tested_jar_sha256': SHA, 'prior_passing_checks_rerun': False,
+               'production_rebuilt': identity['rebuilt'], 'tested_jar_sha256': identity['production_jar']['sha256'], 'prior_passing_checks_rerun': False,
                'emi_installed': False, 'close_results': [], 'audio_edited': False,
                'fixture_invoked_native_stop_or_mute': False}
     try:

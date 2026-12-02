@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'dev.anya.nomnomuwu'
-version = '0.1.0-beta.4'
+version = '0.1.0-beta.5'
 def targetNeoForgeVersion = '21.1.249'
 base { archivesName = 'NomNomUwU-1.21.1-neoforge' }
 java {
