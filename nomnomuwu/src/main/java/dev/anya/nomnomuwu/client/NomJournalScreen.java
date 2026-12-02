@@ -350,7 +350,10 @@ public final class NomJournalScreen extends Screen {
         motionButton.setMessage(motionLabel());
         turn.render(graphics, book);
         super.render(graphics, mouseX, mouseY, partialTick);
-        if (hovered != null) graphics.renderTooltip(font, Component.literal(hovered.title + " — " + hovered.subtitle), mouseX, mouseY);
+        // Together already displays and narrates every wrapped line. A duplicate
+        // single-line tooltip would obscure that text and overflow narrow windows.
+        if (hovered != null && tab != 3)
+            graphics.renderTooltip(font, Component.literal(hovered.title + " — " + hovered.subtitle), mouseX, mouseY);
     }
 
     private void drawCompactProgress(GuiGraphics graphics) {

@@ -317,10 +317,30 @@ public final class ConnectedClient {
             require(NomClient.reducedMotion() == reduced, "Motion preference differs from the book control");
             if (reduced) CHECKS.put("togetherReducedMotion", true);
             facts.add("togetherLayout", inspectTogetherLayout(minecraft));
+            BookUi.Rect area = (BookUi.Rect) instanceField(minecraft.screen, "listArea");
+            int rowsY = (int) instanceField(minecraft.screen, "rowsY");
+            double pointerX = (area.x() + area.width() / 2.0) * windowWidth / minecraft.screen.width;
+            double pointerY = (rowsY + 6.0) * windowHeight / minecraft.screen.height;
+            GLFW.glfwSetCursorPos(minecraft.getWindow().getWindow(), pointerX, pointerY);
+            JsonObject hover = new JsonObject();
+            hover.addProperty("windowX", pointerX);
+            hover.addProperty("windowY", pointerY);
+            hover.addProperty("target", "first visible Together row");
+            facts.add("hoverInput", hover);
             addSnapshotFacts();
             advance(3);
         }
-        if (step == 3) completeWithCapture(minecraft);
+        if (step == 3 && elapsed(350)) {
+            double[] cursorX = new double[1], cursorY = new double[1];
+            GLFW.glfwGetCursorPos(minecraft.getWindow().getWindow(), cursorX, cursorY);
+            JsonObject hover = facts.getAsJsonObject("hoverInput");
+            require(Math.abs(cursorX[0] - hover.get("windowX").getAsDouble()) < 1.0
+                    && Math.abs(cursorY[0] - hover.get("windowY").getAsDouble()) < 1.0,
+                    "Together capture pointer left the hovered row");
+            hover.addProperty("cursorPositionVerified", true);
+            CHECKS.put("togetherRowHover", true);
+            completeWithCapture(minecraft);
+        }
     }
 
     private static JsonObject inspectTogetherLayout(Minecraft minecraft) throws Exception {

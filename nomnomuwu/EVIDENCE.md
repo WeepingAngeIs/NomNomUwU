@@ -14,6 +14,11 @@ metadata. Hunger cells and their frame use disjoint, fully lit geometry so
 coplanar background/empty quads cannot cover the pink fill. Together entries
 wrap complete titles/descriptions and paginate by measured height. Keyboard
 navigation, server-owned progress, food rules and receiving preference remain.
+Together rows show their full text without a redundant single-line hover tooltip.
+Final review of run `46834031288` found that tooltip still overflowed the compact
+window despite passing row-layout checks. Follow-up captures deliberately hover
+the first visible row and record the verified cursor position; that earlier run
+is not accepted as proof of the completed clipping fix.
 
 The hosted pre-launch audit compares every production archive entry against the
 exact beta.3 archive and rejects unrelated changes. The new fingerprint is

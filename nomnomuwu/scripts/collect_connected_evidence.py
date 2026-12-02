@@ -195,8 +195,8 @@ def main():
             issues.append(f"Connected client {role} did not pass its actual input checks.")
         elif not all(client.get("checks", {}).get(key) is True for key in ("realDedicatedConnection", "twoPlayersVisible")):
             issues.append(f"Connected client {role} lacks the actual connection assertions.")
-    required_client_checks = {"a": ("togetherSpreadWrapped", "togetherKeyboardPagination"),
-                              "b": ("togetherCompactWrapped", "togetherKeyboardPagination", "togetherReducedMotion", "localHungerControlThroughBook")}
+    required_client_checks = {"a": ("togetherSpreadWrapped", "togetherKeyboardPagination", "togetherRowHover"),
+                              "b": ("togetherCompactWrapped", "togetherKeyboardPagination", "togetherReducedMotion", "localHungerControlThroughBook", "togetherRowHover")}
     for role, checks in required_client_checks.items():
         if not clients[role] or not all(clients[role].get("checks", {}).get(key) is True for key in checks):
             issues.append("Missing connected visual-control checks for " + role)
