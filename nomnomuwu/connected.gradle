@@ -2,8 +2,10 @@
 // The separate connected companion never enters the production artifact.
 def connectedShareBeta6 = System.getenv('NOM_SHARE_BETA6') == 'true'
 def connectedOptOutBeta6 = System.getenv('NOM_OPTOUT_BETA6') == 'true'
-def connectedExactBeta6 = connectedShareBeta6 || connectedOptOutBeta6
-if (connectedShareBeta6 && connectedOptOutBeta6) throw new GradleException('Select one narrow beta.6 scenario.')
+def connectedRejoinBeta6 = System.getenv('NOM_REJOIN_BETA6') == 'true'
+def connectedExactBeta6 = connectedShareBeta6 || connectedOptOutBeta6 || connectedRejoinBeta6
+if ([connectedShareBeta6, connectedOptOutBeta6, connectedRejoinBeta6].count { it } > 1)
+    throw new GradleException('Select one narrow beta.6 scenario.')
 def connectedProductionFile = connectedExactBeta6
         ? providers.provider { layout.projectDirectory.file('build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar') }
         : tasks.named('jar', Jar).flatMap { it.archiveFile }
@@ -79,6 +81,7 @@ def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
         systemProperty 'nomnomuwu.connected', 'true'
         systemProperty 'nomnomuwu.shareBeta6', connectedShareBeta6.toString()
         systemProperty 'nomnomuwu.optOutBeta6', connectedOptOutBeta6.toString()
+        systemProperty 'nomnomuwu.rejoinBeta6', connectedRejoinBeta6.toString()
         systemProperty 'nomnomuwu.connectedRoot', connectedRoot.absolutePath
         systemProperty 'nomnomuwu.connectedRole', role
         systemProperties.put('nomnomuwu.expectedJar', connectedProductionFile.map { it.asFile.absolutePath })

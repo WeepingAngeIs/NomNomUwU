@@ -1,6 +1,41 @@
 # NomNomUwU verification and screenshot evidence
 
-## Current exact beta.6 recipient opt-out boundary
+## Current exact beta.6 recipient disconnect/rejoin scope
+
+The user authorized only one ordinary same-identity reconnect after native opt-out.
+Run 46991789010, fixture commit 59dfdf6cb709f0706f0b2e7ed2f4b6d2c0df40fa,
+closed the ordinary meal refusal. Its complete 256-file bundle includes the prior
+meal and cookbook evidence and explicitly labeled failed-attempt diagnostics.
+Reuse all originals unchanged; no meals, refusal matrix or cookbook rerun.
+Reconciliation of that bundle found no equivalent exact-beta.6 reconnect case.
+
+Use marker `[recipient-rejoin-beta6]` on the existing authorized isolated branch
+and the same free standard Ubuntu 24.04 two-client dedicated-server fixture.
+Reuse the production JAR without rebuilding: NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar,
+131154 bytes, SHA-256 de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879.
+Production source a204225a735dfd34856cd4ecf87abc679a27674a / run 46939868842.
+Keep Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21.0.13.1+2-LTS and existing
+approved pins, packaged runtime checks and the production compilation guard.
+
+Recipient uses J/Tab/Enter to turn Accept food OFF, Escape/Disconnect to leave,
+then the native Direct Connection field and Join Server button to return.
+Require the old real connection to close, exactly one server departure, exactly
+one new ServerPlayer/TCP connection with the same internal identity, cleared
+production client snapshot while disconnected, and a fresh received OFF snapshot
+shown in the newly opened book. The observer stays connected and sees absence
+and return. Never seed the preference, replace the connection, inject a journal
+snapshot or replay gameplay. Export only identity equality booleans, no UUIDs,
+accounts, player saves, world data, secrets or raw launcher logs.
+
+Keep five original captures and all retained evidence in NomNomUwU-evidence.
+Label the disconnected-menu capture as an actual native menu with no world or
+server connection at that moment. It is not a connected-world screenshot.
+No server restart/crash recovery, different identity, new rules/functionality,
+migration, EMI substitute, local build/launch, TEST/live/PC testing, paid runner,
+install, exposure, merge or release. Work solo; check current head and active
+jobs before uploading; stop at any denied existing-branch upload.
+
+## Completed exact beta.6 recipient opt-out boundary
 
 The successful two-client bread share and both journals passed in run
 46986693785, commit 5d52e537415e9a7380c118562579cff15792ccb5. Cookbook margins

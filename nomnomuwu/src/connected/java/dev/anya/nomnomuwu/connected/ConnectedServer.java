@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
 import net.minecraft.resources.ResourceLocation;
@@ -41,8 +42,11 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class ConnectedServer {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
-    private static final boolean EXACT_BETA6 = SHARE_BETA6 || OPTOUT_BETA6;
-    private static final String SUITE = OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
+    private static final boolean REJOIN_BETA6 = Boolean.getBoolean("nomnomuwu.rejoinBeta6");
+    private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6;
+    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6;
+    private static final String SUITE = REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
+            : OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
             : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-beta4-visual-fix-v1";
     private static final List<String> MEAL_AWARDS = List.of("feed_1", "feed_10", "feed_50", "share_1", "share_10", "share_25");
     private static JsonObject optOutBaselineA;
@@ -70,6 +74,14 @@ public final class ConnectedServer {
     private static boolean finished;
     private static long stepStarted;
     private static JsonObject pendingAck;
+    private static UUID recipientIdentity;
+    private static ServerPlayer originalRecipient;
+    private static Connection originalRecipientConnection;
+    private static Connection observerConnection;
+    private static boolean recipientPresent = true;
+    private static int recipientDepartures;
+    private static int recipientRejoins;
+    private static boolean recipientNewConnection;
 
     private ConnectedServer() {}
 
@@ -144,12 +156,17 @@ public final class ConnectedServer {
                 prepared = true;
                 ConnectedRuntimeProof.checkpoint("two-real-clients-connected");
             }
+            if (REJOIN_BETA6) observeRejoinLifecycle();
             if (stepIndex >= STEPS.size()) {
                 finishClients();
                 return;
             }
-            assertConnections();
             Step step = STEPS.get(stepIndex);
+            String action = step.command.get("action").getAsString();
+            boolean transition = REJOIN_BETA6 && (action.equals("native_disconnect")
+                    || action.equals("native_rejoin") || (action.equals("observe_presence")
+                    && !step.command.get("present").getAsBoolean()));
+            if (!transition) assertConnections();
             if (phase == 0) {
                 step.prepare.run();
                 interactionsBefore = networkInteractions;
@@ -186,6 +203,7 @@ public final class ConnectedServer {
                 if (step.command.has("capture")) result.addProperty("screenshot", step.command.get("capture").getAsString());
                 result.add("a", publicState(a));
                 result.add("b", publicState(b));
+                if (REJOIN_BETA6) result.add("rejoin", rejoinState());
                 RESULTS.add(result);
                 ConnectedRuntimeProof.checkpoint("scenario:" + step.name);
                 writeProgress("running");
@@ -198,7 +216,7 @@ public final class ConnectedServer {
         }
     }
 
-    private static void preparePlayers() {
+    private static void preparePlayers() throws ReflectiveOperationException {
         require(record(a).discoveredFoods.isEmpty() && record(b).discoveredFoods.isEmpty(),
                 "Fixture players must have no prior food discoveries");
         require(record(a).bonusHearts() == 0 && record(b).bonusHearts() == 0,
@@ -217,7 +235,7 @@ public final class ConnectedServer {
         command("tp NomFixtureB 2.5 81 0.5 90 0");
         hunger(5, 5);
         hold(EXACT_BETA6 ? Items.BREAD : Items.APPLE, EXACT_BETA6 ? 2 : 4);
-        if (OPTOUT_BETA6) {
+        if (PREFERENCE_BETA6) {
             require(NomData.get(server).settings().feedingEnabled, "Ordinary feeding must be enabled by the unchanged defaults");
             require(record(a).earnedAwards.isEmpty() && record(b).earnedAwards.isEmpty()
                     && record(a).earnedMilestones.isEmpty() && record(b).earnedMilestones.isEmpty(),
@@ -225,9 +243,16 @@ public final class ConnectedServer {
             optOutBaselineA = publicState(a);
             optOutBaselineB = publicState(b);
         }
+        if (REJOIN_BETA6) {
+            recipientIdentity = b.getUUID();
+            originalRecipient = b;
+            originalRecipientConnection = actualConnection(b);
+            observerConnection = actualConnection(a);
+        }
     }
 
     private static void buildSteps() {
+        if (REJOIN_BETA6) { buildRejoinSteps(); return; }
         if (OPTOUT_BETA6) { buildOptOutSteps(); return; }
         if (SHARE_BETA6) { buildShareSteps(); return; }
         step("nearby-hunger-visible", () -> {}, "a", capture("01-nearby-hunger.png", false), () -> {
@@ -403,6 +428,118 @@ public final class ConnectedServer {
         result.addProperty("target", target);
         result.addProperty("expectedValue", value);
         result.addProperty("expectHunger", visible);
+        return result;
+    }
+
+    /** One departure/rejoin; no new meal attempt and no preference write outside the native control. */
+    private static void buildRejoinSteps() {
+        JsonObject off = action("toggle_feeding", "01-recipient-opt-out-before-disconnect.png");
+        off.addProperty("allow", false);
+        step("recipient-native-opt-out", () -> {}, "b", off, () -> {
+            require(!NomProgress.allowFeeding(b) && NomProgress.allowFeeding(a), "Only the recipient must opt out");
+            JsonObject facts = pendingAck.getAsJsonObject("facts");
+            require(facts.get("nativeToggleActivations").getAsInt() == 1
+                            && !facts.get("serverAcknowledgedAllowFeeding").getAsBoolean(),
+                    "One native opt-out activation must be acknowledged by the server");
+            optOutConfirmed = true;
+            assertOptOutState(); clientOptOutSnapshot(b, 3); clientOptOutState(b);
+        });
+        step("recipient-native-disconnect", () -> {}, "b",
+                action("native_disconnect", "02-recipient-disconnected-menu.png"), () -> {
+            JsonObject facts = pendingAck.getAsJsonObject("facts");
+            require(recipientDepartures == 1 && recipientRejoins == 0 && !recipientPresent
+                            && server.getPlayerList().getPlayerCount() == 1 && !NomProgress.allowFeeding(b),
+                    "Native departure must remove the recipient while retaining its OFF record");
+            require(facts.get("disconnectControl").getAsString().equals("Disconnect")
+                            && !facts.get("networkConnected").getAsBoolean() && !facts.get("worldOpened").getAsBoolean()
+                            && facts.get("oldConnectionClosed").getAsBoolean()
+                            && facts.get("productionSnapshotCleared").getAsBoolean(),
+                    "Client must observe a normal closed connection and cleared production cache");
+            assertOptOutState();
+        });
+        JsonObject absent = action("observe_presence", "03-observer-recipient-disconnected.png");
+        absent.addProperty("present", false);
+        step("observer-confirms-disconnect", () -> {}, "a", absent, () -> {
+            require(!recipientPresent && server.getPlayerList().getPlayerCount() == 1,
+                    "Recipient must stay disconnected until the ordinary rejoin action");
+            verifyPresence(false); assertOptOutState(); clientOptOutState(a);
+        });
+        step("recipient-native-rejoin", () -> {}, "b",
+                action("native_rejoin", "04-recipient-rejoined-opt-out.png"), () -> {
+            JsonObject facts = pendingAck.getAsJsonObject("facts");
+            require(recipientPresent && recipientDepartures == 1 && recipientRejoins == 1 && recipientNewConnection
+                            && b != originalRecipient && b.getUUID().equals(recipientIdentity)
+                            && !NomProgress.allowFeeding(b), "Same-identity recipient must preserve OFF on one new connection");
+            require(facts.get("joinControl").getAsString().equals("Join Server")
+                            && facts.get("addressEnteredThroughNativeField").getAsBoolean()
+                            && facts.get("sameIdentity").getAsBoolean() && facts.get("newConnection").getAsBoolean()
+                            && facts.get("freshServerSnapshot").getAsBoolean() && facts.get("visiblePlayers").getAsInt() == 2,
+                    "Native rejoin must receive a fresh agreeing snapshot for the same client identity");
+            assertOptOutState(); clientOptOutSnapshot(b, 0); clientOptOutState(b);
+        });
+        JsonObject returned = action("observe_presence", "05-observer-recipient-returned.png");
+        returned.addProperty("present", true);
+        step("observer-confirms-rejoin", () -> {}, "a", returned, () -> {
+            require(recipientPresent && recipientDepartures == 1 && recipientRejoins == 1,
+                    "Exactly one normal recipient reconnect is permitted");
+            verifyPresence(true); assertOptOutState(); clientOptOutState(a);
+        });
+    }
+
+    private static void verifyPresence(boolean present) {
+        JsonObject facts = pendingAck.getAsJsonObject("facts");
+        require(facts.get("recipientPresent").getAsBoolean() == present
+                        && facts.get("visiblePlayers").getAsInt() == (present ? 2 : 1)
+                        && facts.get("observerConnectionUnchanged").getAsBoolean(),
+                "Continuously connected observer must agree with the server's recipient presence");
+    }
+
+    private static void observeRejoinLifecycle() throws ReflectiveOperationException {
+        require(a == server.getPlayerList().getPlayerByName("NomFixtureA")
+                        && actualConnection(a) == observerConnection && observerConnection.isConnected(),
+                "Observer must stay on its original real connection");
+        String action = stepIndex < STEPS.size() ? STEPS.get(stepIndex).command.get("action").getAsString() : "finish";
+        ServerPlayer current = server.getPlayerList().getPlayerByName("NomFixtureB");
+        if (current == null && recipientPresent) {
+            require(action.equals("native_disconnect") && optOutConfirmed && recipientDepartures == 0
+                            && !originalRecipientConnection.isConnected() && !NomProgress.allowFeeding(b),
+                    "Only the requested opted-out recipient may depart through its normal disconnect");
+            recipientDepartures++;
+            recipientPresent = false;
+            ConnectedRuntimeProof.checkpoint("recipient-departed-native");
+        } else if (current != null && !recipientPresent) {
+            require(action.equals("native_rejoin") && recipientDepartures == 1 && recipientRejoins == 0
+                            && current != originalRecipient && current.getUUID().equals(recipientIdentity),
+                    "Only one new server player with the same recipient identity may rejoin");
+            Connection replacement = actualConnection(current);
+            require(replacement != originalRecipientConnection && replacement.isConnected()
+                            && !replacement.isMemoryConnection()
+                            && replacement.getRemoteAddress() instanceof InetSocketAddress address
+                            && address.getAddress().isLoopbackAddress(),
+                    "Rejoin must complete a new genuine loopback TCP login");
+            b = current;
+            recipientNewConnection = true;
+            recipientRejoins++;
+            recipientPresent = true;
+            ConnectedRuntimeProof.checkpoint("recipient-rejoined-same-identity");
+        }
+        require(server.getPlayerList().getPlayerCount() == (recipientPresent ? 2 : 1)
+                        && (current == null || current == b), "No unexpected fixture player transition is permitted");
+        require(!optOutConfirmed || !NomProgress.allowFeeding(b), "Recipient opt-out must survive the complete connection transition");
+        require(networkInteractions == 0, "Rejoin scope must not repeat any feeding/refusal interaction");
+    }
+
+    private static JsonObject rejoinState() {
+        JsonObject result = new JsonObject();
+        result.addProperty("connected_clients", server.getPlayerList().getPlayerCount());
+        result.addProperty("recipient_connected", recipientPresent);
+        result.addProperty("recipient_departures", recipientDepartures);
+        result.addProperty("recipient_rejoins", recipientRejoins);
+        result.addProperty("recipient_same_identity", b.getUUID().equals(recipientIdentity));
+        result.addProperty("recipient_new_player", b != originalRecipient);
+        result.addProperty("recipient_new_connection", recipientNewConnection);
+        result.addProperty("observer_connection_unchanged", true);
+        result.addProperty("receiving_meals", NomProgress.allowFeeding(b));
         return result;
     }
 
@@ -754,6 +891,12 @@ public final class ConnectedServer {
     }
 
     private static void assertFinalState() {
+        if (REJOIN_BETA6) {
+            require(optOutConfirmed && recipientDepartures == 1 && recipientRejoins == 1 && recipientPresent
+                            && recipientNewConnection && networkInteractions == 0,
+                    "One completed recipient reconnect with no meal attempts is required");
+            assertOptOutState(); return;
+        }
         if (OPTOUT_BETA6) {
             require(optOutConfirmed && networkInteractions == 1, "Opt-out and one refused meal must complete");
             assertOptOutState(); return;
@@ -786,7 +929,7 @@ public final class ConnectedServer {
             result.addProperty("shares_received", record(player).sharesReceived);
             result.addProperty("feedings_received", record(player).feedingsReceived);
         }
-        if (OPTOUT_BETA6) {
+        if (PREFERENCE_BETA6) {
             JsonArray awards = new JsonArray(), milestones = new JsonArray();
             record(player).earnedAwards.stream().sorted().forEach(awards::add);
             record(player).earnedMilestones.stream().sorted().forEach(milestones::add);
@@ -808,11 +951,13 @@ public final class ConnectedServer {
         result.addProperty("clients", 2);
         result.addProperty("transport", "real-tcp-loopback");
         result.addProperty("world_scope", "new-disposable-fixture-only");
-        result.addProperty("entry_point", "client use-key and journal keyboard/button inputs");
+        result.addProperty("entry_point", REJOIN_BETA6 ? "native book, Disconnect and Join Server keyboard controls"
+                : "client use-key and journal keyboard/button inputs");
         result.addProperty("emi", "not-installed-exact-approved-dependency-unavailable");
         result.addProperty("food_catalog_size", FoodCatalog.snapshot(server).size());
         result.addProperty("real_network_interactions", networkInteractions);
         result.add("scenarios", RESULTS.deepCopy());
+        if (REJOIN_BETA6) result.add("rejoin", rejoinState());
         write(ROOT.resolve("server-result.json"), result);
     }
 

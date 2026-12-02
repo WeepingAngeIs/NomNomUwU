@@ -17,7 +17,8 @@ PROCESSES = []
 LOGS = []
 SHARE_BETA6 = os.environ.get("NOM_SHARE_BETA6") == "true"
 OPTOUT_BETA6 = os.environ.get("NOM_OPTOUT_BETA6") == "true"
-EXACT_BETA6 = SHARE_BETA6 or OPTOUT_BETA6
+REJOIN_BETA6 = os.environ.get("NOM_REJOIN_BETA6") == "true"
+EXACT_BETA6 = SHARE_BETA6 or OPTOUT_BETA6 or REJOIN_BETA6
 
 
 def clean_env(display=None):
@@ -118,9 +119,12 @@ def main():
     version = "0.1.0-beta.6" if EXACT_BETA6 else "0.1.0-beta.4"
     if expected["file"] != f"NomNomUwU-1.21.1-neoforge-{version}.jar":
         raise RuntimeError("CANDIDATE_NAME_MISMATCH")
-    if SHARE_BETA6 and OPTOUT_BETA6:
+    if sum((SHARE_BETA6, OPTOUT_BETA6, REJOIN_BETA6)) > 1:
         raise RuntimeError("SELECT_ONE_NARROW_BETA6_SCENARIO")
-    if OPTOUT_BETA6:
+    if REJOIN_BETA6:
+        from rejoin_inputs import verify
+        verify()
+    elif OPTOUT_BETA6:
         from optout_inputs import verify
         verify()
     elif SHARE_BETA6:

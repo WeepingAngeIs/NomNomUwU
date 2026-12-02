@@ -40,7 +40,8 @@ import net.neoforged.neoforge.internal.versions.neoforge.NeoForgeVersion;
 public final class ConnectedRuntimeProof {
     private static String productionSha;
     private static long productionBytes;
-    private static final boolean EXACT_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6") || Boolean.getBoolean("nomnomuwu.optOutBeta6");
+    private static final boolean EXACT_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6")
+            || Boolean.getBoolean("nomnomuwu.optOutBeta6") || Boolean.getBoolean("nomnomuwu.rejoinBeta6");
     private static final String VERSION = EXACT_BETA6 ? "0.1.0-beta.6" : "0.1.0-beta.4";
     private static final String FIXTURE_VERSION = "0.1.0-beta.4";
     private static final String BETA6_SHA = "de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879";

@@ -15,6 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
@@ -25,6 +26,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.Connection;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -49,7 +51,9 @@ import org.lwjgl.glfw.GLFW;
 public final class ConnectedClient {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
-    private static final boolean EXACT_BETA6 = SHARE_BETA6 || OPTOUT_BETA6;
+    private static final boolean REJOIN_BETA6 = Boolean.getBoolean("nomnomuwu.rejoinBeta6");
+    private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6;
+    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6;
     private static final String OPTOUT_MESSAGE = "This player has turned receiving meals off.";
     private static int denialMessages;
     private static int rewardMessages;
@@ -78,13 +82,18 @@ public final class ConnectedClient {
     private static String observedTarget = OTHER;
     private static long idleStarted = STARTED;
     private static boolean captureStarted;
+    private static UUID initialIdentity;
+    private static Connection initialConnection;
+    private static Object snapshotBeforeDisconnect;
+    private static boolean expectedDisconnected;
+    private static boolean cacheClearedWhileDisconnected;
 
     private ConnectedClient() {}
 
     /** Observe actual server feedback; retain only public fixture counters, never arbitrary chat. */
     @SubscribeEvent
     public static void receivedMessage(ClientChatReceivedEvent event) {
-        if (!ENABLED || !OPTOUT_BETA6 || finished) return;
+        if (!ENABLED || !PREFERENCE_BETA6 || finished) return;
         String message = event.getMessage().getString();
         if (message.equals(OPTOUT_MESSAGE)) denialMessages++;
         if (message.startsWith("NomNomUwU: ") && (message.contains("food milestone")
@@ -129,8 +138,15 @@ public final class ConnectedClient {
                 idleStarted = System.nanoTime();
                 CHECKS.put("realDedicatedConnection", true);
                 CHECKS.put("twoPlayersVisible", true);
+                if (REJOIN_BETA6) {
+                    initialIdentity = minecraft.player.getUUID();
+                    initialConnection = actualClientConnection(minecraft);
+                    require(initialConnection.isConnected() && !initialConnection.isMemoryConnection(),
+                            "Rejoin fixture requires an original real client connection");
+                }
             }
-            require(minecraft.level != null && minecraft.player != null && minecraft.getConnection() != null,
+            require((REJOIN_BETA6 && ROLE.equals("b") && expectedDisconnected)
+                            || (minecraft.level != null && minecraft.player != null && minecraft.getConnection() != null),
                     "Client disconnected before completion");
             if (command == null) {
                 require(System.nanoTime() - idleStarted < 240_000_000_000L, "Connected client command wait timed out");
@@ -142,8 +158,8 @@ public final class ConnectedClient {
                 require(id >= 0, "Invalid fixture command ID");
                 command = received;
                 facts = new JsonObject();
-                facts.addProperty("worldOpened", true);
-                facts.addProperty("networkConnected", true);
+                facts.addProperty("worldOpened", minecraft.level != null);
+                facts.addProperty("networkConnected", minecraft.getConnection() != null);
                 facts.addProperty("syntheticSnapshot", false);
                 facts.addProperty("inputPath", "Minecraft key binding / screen keyboard navigation");
                 commandStarted = stepStarted = System.nanoTime();
@@ -166,6 +182,9 @@ public final class ConnectedClient {
                 case "together_page" -> togetherPage(minecraft);
                 case "recipe" -> recipe(minecraft);
                 case "close_screen" -> closeScreen(minecraft);
+                case "native_disconnect" -> nativeDisconnect(minecraft);
+                case "native_rejoin" -> nativeRejoin(minecraft);
+                case "observe_presence" -> observePresence(minecraft);
                 case "finish" -> finish(minecraft);
                 default -> throw new IllegalStateException("Unknown connected client action");
             }
@@ -289,6 +308,11 @@ public final class ConnectedClient {
             activate(minecraft.screen, "Together");
             advance(1);
         } else if (step == 1 && settled(minecraft.screen)) {
+            if (REJOIN_BETA6) {
+                require(!allow && findButton(minecraft.screen, "Accept food: ON") != null,
+                        "Fresh recipient must change its native control from ON to OFF exactly once");
+                facts.addProperty("nativeToggleActivations", 1);
+            }
             if (findButton(minecraft.screen, desired) == null)
                 activate(minecraft.screen, "Accept food: " + (allow ? "OFF" : "ON"));
             advance(2);
@@ -498,6 +522,155 @@ public final class ConnectedClient {
         acknowledge(minecraft);
     }
 
+    /** Native pause-menu departure only; never kick or replace a connection. */
+    private static void nativeDisconnect(Minecraft minecraft) throws Exception {
+        require(REJOIN_BETA6 && ROLE.equals("b"), "Only the recipient may perform the scoped disconnect");
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            require(!expectedDisconnected && initialConnection == actualClientConnection(minecraft),
+                    "Disconnect must use the original recipient connection");
+            snapshotBeforeDisconnect = field("latest");
+            require(!latest().getAsJsonObject("player").get("allowFeeding").getAsBoolean(),
+                    "Recipient must already have the server-acknowledged opt-out");
+            nativeKey(minecraft, GLFW.GLFW_KEY_ESCAPE);
+            advance(1);
+        } else if (step == 1 && elapsed(300)) {
+            require(screenName(minecraft).equals("PauseScreen"), "Escape must open the native pause menu");
+            expectedDisconnected = true;
+            activate(minecraft.screen, "Disconnect");
+            facts.addProperty("disconnectControl", "Disconnect");
+            CHECKS.put("nativeDisconnectControl", true);
+            advance(2);
+        } else if (step == 2 && elapsed(500)) {
+            if (minecraft.level != null || minecraft.player != null || minecraft.getConnection() != null) return;
+            if (minecraft.getOverlay() != null || latest().has("player")) return;
+            require(!initialConnection.isConnected(), "Native Disconnect must close the old TCP connection");
+            require(screenName(minecraft).equals("JoinMultiplayerScreen") || screenName(minecraft).equals("TitleScreen"),
+                    "Disconnect must return to the ordinary multiplayer or title screen");
+            cacheClearedWhileDisconnected = true;
+            facts.addProperty("worldOpened", false);
+            facts.addProperty("networkConnected", false);
+            facts.addProperty("oldConnectionClosed", true);
+            facts.addProperty("productionSnapshotCleared", true);
+            facts.addProperty("returnedScreen", screenName(minecraft));
+            ConnectedRuntimeProof.checkpoint("recipient-disconnected-native");
+            completeWithCapture(minecraft);
+        }
+    }
+
+    /** Re-enter through the ordinary multiplayer address field and Join Server button. */
+    private static void nativeRejoin(Minecraft minecraft) throws Exception {
+        require(REJOIN_BETA6 && ROLE.equals("b"), "Only the recipient may perform the scoped rejoin");
+        if (step == 0) {
+            require(expectedDisconnected && cacheClearedWhileDisconnected && minecraft.level == null,
+                    "Rejoin needs a completed native departure and cleared production snapshot");
+            if (screenName(minecraft).equals("TitleScreen")) {
+                activate(minecraft.screen, "Multiplayer");
+                advance(1);
+            } else {
+                require(screenName(minecraft).equals("JoinMultiplayerScreen"), "Native multiplayer screen required");
+                activate(minecraft.screen, "Direct Connection");
+                advance(2);
+            }
+        } else if (step == 1 && elapsed(500)) {
+            require(screenName(minecraft).equals("JoinMultiplayerScreen"), "Multiplayer control must open server selection");
+            activate(minecraft.screen, "Direct Connection");
+            advance(2);
+        } else if (step == 2 && elapsed(500)) {
+            require(screenName(minecraft).equals("DirectJoinServerScreen"), "Actual Direct Connection screen required");
+            EditBox address = minecraft.screen.children().stream().filter(EditBox.class::isInstance)
+                    .map(EditBox.class::cast).findFirst().orElseThrow();
+            focus(minecraft.screen, address);
+            minecraft.screen.keyPressed(GLFW.GLFW_KEY_END, 0, 0);
+            for (int n = address.getValue().length(); n > 0; n--)
+                minecraft.screen.keyPressed(GLFW.GLFW_KEY_BACKSPACE, 0, 0);
+            for (char c : "127.0.0.1:25565".toCharArray())
+                require(minecraft.screen.charTyped(c, 0), "Native address field rejected fixture endpoint input");
+            require(address.getValue().equals("127.0.0.1:25565"), "Only the existing runner-loopback server may be joined");
+            activate(minecraft.screen, "Join Server");
+            facts.addProperty("joinControl", "Join Server");
+            facts.addProperty("addressEnteredThroughNativeField", true);
+            CHECKS.put("nativeJoinServerControl", true);
+            advance(3);
+        } else if (step == 3) {
+            if (minecraft.level == null || minecraft.player == null || minecraft.getConnection() == null
+                    || minecraft.getOverlay() != null || minecraft.screen != null || player(minecraft, OTHER) == null) return;
+            Connection connected = actualClientConnection(minecraft);
+            require(minecraft.player.getUUID().equals(initialIdentity) && connected != initialConnection
+                            && connected.isConnected() && !connected.isMemoryConnection(),
+                    "Rejoined recipient must keep its identity on a new real connection");
+            JsonObject snapshot = latest();
+            if (!snapshot.has("player")) return;
+            require(field("latest") != snapshotBeforeDisconnect
+                            && !snapshot.getAsJsonObject("player").get("allowFeeding").getAsBoolean(),
+                    "Fresh post-login production snapshot must preserve receiving OFF");
+            require(minecraft.level.players().size() == 2 && !minecraft.hasSingleplayerServer(),
+                    "Both real players must be visible after recipient rejoin");
+            expectedDisconnected = false;
+            facts.addProperty("worldOpened", true);
+            facts.addProperty("networkConnected", true);
+            facts.addProperty("sameIdentity", true);
+            facts.addProperty("newConnection", true);
+            facts.addProperty("freshServerSnapshot", true);
+            facts.addProperty("visiblePlayers", 2);
+            ConnectedRuntimeProof.checkpoint("recipient-rejoined-same-identity");
+            pressJournal();
+            advance(4);
+        } else if (step == 4 && minecraft.screen instanceof NomJournalScreen && settled(minecraft.screen)) {
+            addSnapshotFacts();
+            require(findButton(minecraft.screen, "Accept food: OFF") != null,
+                    "Newly opened book must render the persisted recipient opt-out");
+            CHECKS.put("freshRejoinedBookMatchesServer", true);
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void observePresence(Minecraft minecraft) throws Exception {
+        require(REJOIN_BETA6 && ROLE.equals("a"), "Only the continuously connected observer checks presence");
+        boolean present = flag(command, "present", false);
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            if (present && player(minecraft, OTHER) == null) return;
+            if (present) aim(minecraft, requiredPlayer(minecraft), false);
+            advance(1);
+        } else if (step == 1 && elapsed(700)) {
+            if ((player(minecraft, OTHER) != null) != present) return;
+            require(minecraft.level.players().size() == (present ? 2 : 1)
+                            && actualClientConnection(minecraft) == initialConnection && initialConnection.isConnected(),
+                    "Observer must remain on the same connection and receive the correct player presence");
+            facts.addProperty("recipientPresent", present);
+            facts.addProperty("visiblePlayers", minecraft.level.players().size());
+            facts.addProperty("observerConnectionUnchanged", true);
+            CHECKS.put(present ? "recipientReturnObserved" : "recipientDepartureObserved", true);
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static String screenName(Minecraft minecraft) {
+        return minecraft.screen == null ? "world" : minecraft.screen.getClass().getSimpleName();
+    }
+
+    private static void nativeKey(Minecraft minecraft, int key) throws Exception {
+        Method handler = minecraft.keyboardHandler.getClass().getDeclaredMethod("keyPress", long.class,
+                int.class, int.class, int.class, int.class);
+        handler.setAccessible(true);
+        handler.invoke(minecraft.keyboardHandler, minecraft.getWindow().getWindow(), key, 0, GLFW.GLFW_PRESS, 0);
+        handler.invoke(minecraft.keyboardHandler, minecraft.getWindow().getWindow(), key, 0, GLFW.GLFW_RELEASE, 0);
+    }
+
+    private static Connection actualClientConnection(Minecraft minecraft) throws Exception {
+        Object listener = minecraft.getConnection();
+        require(listener != null, "Connected client listener required for read-only transport observation");
+        for (Class<?> type = listener.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!Connection.class.isAssignableFrom(field.getType())) continue;
+                field.setAccessible(true);
+                return (Connection) field.get(listener);
+            }
+        }
+        throw new IllegalStateException("Actual client connection could not be observed");
+    }
+
     private static void finish(Minecraft minecraft) throws Exception {
         if (EXACT_BETA6 && !closeAllScreens(minecraft)) return;
         ConnectedRuntimeProof.checkpoint("complete");
@@ -630,7 +803,7 @@ public final class ConnectedClient {
             book.addProperty("snapshotMatchesReceived", true);
             facts.add("actualBook", book);
         }
-        if (OPTOUT_BETA6) {
+        if (PREFERENCE_BETA6) {
             Screen screen = Minecraft.getInstance().screen;
             require(screen instanceof NomJournalScreen, "Actual journal required for opt-out snapshot");
             JsonObject rendered = ((JsonObject) instanceField(screen, "snapshot")).deepCopy();
@@ -697,7 +870,7 @@ public final class ConnectedClient {
     }
 
     private static void completeWithCapture(Minecraft minecraft) throws Exception {
-        if (EXACT_BETA6 && !captureStarted) {
+        if (EXACT_BETA6 && !captureStarted && minecraft.player != null) {
             JsonObject local = new JsonObject();
             local.addProperty("hunger", minecraft.player.getFoodData().getFoodLevel());
             local.addProperty("saturation", minecraft.player.getFoodData().getSaturationLevel());
@@ -709,7 +882,7 @@ public final class ConnectedClient {
             }
             local.addProperty("breadItems", bread);
             facts.add("localMealState", local);
-            if (OPTOUT_BETA6) facts.add("rewardState", optOutRewardState(minecraft));
+            if (PREFERENCE_BETA6) facts.add("rewardState", optOutRewardState(minecraft));
         }
         String filename = text(command, "capture", "");
         if (filename.isEmpty()) { acknowledge(minecraft); return; }
@@ -727,8 +900,8 @@ public final class ConnectedClient {
             detail.addProperty("framebufferHeight", minecraft.getMainRenderTarget().height);
             detail.addProperty("guiWidth", minecraft.getWindow().getGuiScaledWidth());
             detail.addProperty("guiHeight", minecraft.getWindow().getGuiScaledHeight());
-            detail.addProperty("worldOpened", true);
-            detail.addProperty("networkConnected", true);
+            detail.addProperty("worldOpened", minecraft.level != null);
+            detail.addProperty("networkConnected", minecraft.getConnection() != null);
             detail.addProperty("syntheticSnapshot", false);
             detail.addProperty("screen", minecraft.screen == null ? "world" : minecraft.screen.getClass().getSimpleName());
             detail.addProperty("reducedMotion", NomClient.reducedMotion());
@@ -770,7 +943,8 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
+        result.addProperty("suite", REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
+                : OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
                 : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-visual-fix-v2");
         result.addProperty("role", ROLE);
         result.addProperty("passed", passed);

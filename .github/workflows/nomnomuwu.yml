@@ -10,7 +10,7 @@ on:
         required: true
         default: build
         type: choice
-        options: [build, connected-visual-fix, narration-smoke, narration-interruption, narration-close-fix, world-visible-book, world-visible-probe, meal-share-beta6, recipient-optout-beta6]
+        options: [build, connected-visual-fix, narration-smoke, narration-interruption, narration-close-fix, world-visible-book, world-visible-probe, meal-share-beta6, recipient-optout-beta6, recipient-rejoin-beta6]
 permissions:
   contents: read
 concurrency:
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-test:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-visual-fix]') && !contains(github.event.head_commit.message, '[narration-smoke]') && !contains(github.event.head_commit.message, '[narration-interruption]') && !contains(github.event.head_commit.message, '[narration-close-fix]') && !contains(github.event.head_commit.message, '[world-visible-book]') && !contains(github.event.head_commit.message, '[world-visible-probe]') && !contains(github.event.head_commit.message, '[meal-share-beta6]') && !contains(github.event.head_commit.message, '[recipient-optout-beta6]')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-visual-fix]') && !contains(github.event.head_commit.message, '[narration-smoke]') && !contains(github.event.head_commit.message, '[narration-interruption]') && !contains(github.event.head_commit.message, '[narration-close-fix]') && !contains(github.event.head_commit.message, '[world-visible-book]') && !contains(github.event.head_commit.message, '[world-visible-probe]') && !contains(github.event.head_commit.message, '[meal-share-beta6]') && !contains(github.event.head_commit.message, '[recipient-optout-beta6]') && !contains(github.event.head_commit.message, '[recipient-rejoin-beta6]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -801,5 +801,89 @@ jobs:
         with:
           name: NomNomUwU-evidence
           path: nomnomuwu/build/optout-evidence/
+          if-no-files-found: error
+          retention-days: 30
+
+  recipient-rejoin-beta6:
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[recipient-rejoin-beta6]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'recipient-rejoin-beta6') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NOM_REJOIN_BETA6: 'true'
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconcile recipient rejoin gap and preserve exact beta.6 opt-out evidence
+        id: inputs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 nomnomuwu/scripts/rejoin_inputs.py fetch
+      - name: Prepare the existing free hosted graphical fixture
+        run: |
+          if ! command -v Xvfb >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y xvfb libgl1-mesa-dri
+          fi
+      - name: Pin matching Java 21.0.13.1 runtime
+        # Versioned official archive and published SHA-256:
+        # https://github.com/corretto/corretto-21/releases/tag/21.0.13.1.2
+        run: |
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+            --output "$RUNNER_TEMP/nomnom-corretto.tar.gz" \
+            'https://corretto.aws/downloads/resources/21.0.13.1.2/amazon-corretto-21.0.13.1.2-linux-x64.tar.gz'
+          echo "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948  $RUNNER_TEMP/nomnom-corretto.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/nomnom-jdk"
+          tar -xzf "$RUNNER_TEMP/nomnom-corretto.tar.gz" -C "$RUNNER_TEMP/nomnom-jdk" --strip-components=1
+          echo "NOMNOM_JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/nomnom-jdk/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/nomnom-jdk/bin/java" -version
+          "$RUNNER_TEMP/nomnom-jdk/bin/javac" -version
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: false
+      - name: Verify unchanged candidate and retained original evidence
+        id: fingerprint
+        run: python3 nomnomuwu/scripts/rejoin_inputs.py verify
+      - name: Compile only the separate two-client companion and prepare archive-only launches
+        id: fixtures
+        run: gradle :nomnomuwu:prepareConnectedLaunches --stacktrace
+      - name: Verify one native recipient disconnect and same-identity rejoin preserves OFF
+        id: connected
+        run: python3 nomnomuwu/scripts/run_connected.py
+      - name: Verify tested production and retained evidence bytes remained unchanged
+        id: jar_audit
+        run: python3 nomnomuwu/scripts/rejoin_inputs.py verify
+      - name: Consolidate original rejoin captures with all prior evidence
+        id: evidence
+        if: always()
+        env:
+          NOM_INPUTS_OUTCOME: ${{ steps.inputs.outcome }}
+          NOM_FINGERPRINT_OUTCOME: ${{ steps.fingerprint.outcome }}
+          NOM_FIXTURES_OUTCOME: ${{ steps.fixtures.outcome }}
+          NOM_CONNECTED_OUTCOME: ${{ steps.connected.outcome }}
+          NOM_JAR_AUDIT_OUTCOME: ${{ steps.jar_audit.outcome }}
+        run: python3 nomnomuwu/scripts/collect_rejoin_evidence.py
+      - name: Attach the unchanged exact tested beta.6 archive
+        if: ${{ always() && steps.fingerprint.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: NomNomUwU-test-jar
+          path: |
+            nomnomuwu/build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar
+            nomnomuwu/build/connected-inputs/input-provenance.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload consolidated original recipient rejoin evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NomNomUwU-evidence
+          path: nomnomuwu/build/rejoin-evidence/
           if-no-files-found: error
           retention-days: 30
