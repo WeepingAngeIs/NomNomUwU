@@ -51,7 +51,7 @@ def verifyNarrationRuntime = tasks.register('verifyNarrationRuntime') {
         systemProperties.put('nomnomuwu.expectedFixtureJar', narrationFixture.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
         systemProperty 'nomnomuwu.runtimeProof', new File(narrationRoot, "runtime-${role}.json").absolutePath
         if (role == 'server') programArgument '--nogui'
-        else programArguments.addAll('--username', 'NomNarrationFixture', '--width', '960', '--height', '640',
+        else programArguments.addAll('--username', 'NomNarrator', '--width', '960', '--height', '640',
                 '--quickPlayMultiplayer', '127.0.0.1:25565')
     }
 }

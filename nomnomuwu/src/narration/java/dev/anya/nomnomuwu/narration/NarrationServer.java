@@ -44,7 +44,7 @@ public final class NarrationServer {
         try {
             require(System.nanoTime() - START < 720_000_000_000L, "NARRATION_SERVER_TIMEOUT");
             if (!prepared) {
-                player = server.getPlayerList().getPlayerByName("NomNarrationFixture");
+                player = server.getPlayerList().getPlayerByName("NomNarrator");
                 if (player == null) return;
                 require(!(player instanceof FakePlayer) && server.getPlayerList().getPlayerCount() == 1,
                         "ONE_REAL_NARRATION_CLIENT_REQUIRED");
