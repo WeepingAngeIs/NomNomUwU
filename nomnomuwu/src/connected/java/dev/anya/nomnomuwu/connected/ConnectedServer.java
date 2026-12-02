@@ -35,7 +35,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /**
  * Coordinates real socket-connected clients in one disposable world. Test setup may
  * place players/items and hunger; all meal/progression mutations come from ordinary
- * client input and the unmodified production JAR. IPC never carries a gameplay packet.
+ * client input and the packaged production JAR. IPC never carries a gameplay packet.
  */
 public final class ConnectedServer {
     private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot"));
@@ -166,6 +166,7 @@ public final class ConnectedServer {
                 result.addProperty("command_id", pendingId);
                 result.addProperty("action", step.command.get("action").getAsString());
                 result.addProperty("real_network_interactions", networkInteractions - interactionsBefore);
+                result.addProperty("day_time", server.overworld().getDayTime());
                 if (step.command.has("capture")) result.addProperty("screenshot", step.command.get("capture").getAsString());
                 result.add("a", publicState(a));
                 result.add("b", publicState(b));
@@ -308,6 +309,75 @@ public final class ConnectedServer {
             state(a, 5, 3, 1); state(b, 5, 3, 1);
         });
         step("targeted-hunger-hidden-when-looking-away", () -> {}, "a", capture("13-hunger-look-away.png", true), () -> {});
+        step("together-wrapped-spread-first", () -> {}, "a",
+                together("14-together-spread-first.png", 960, 640, 0, false), () -> clientSnapshot(a));
+        step("together-wrapped-spread-last", () -> {}, "a",
+                together("15-together-spread-last.png", 960, 640, -1, false), () -> clientSnapshot(a));
+        step("together-wrapped-compact-first", () -> {}, "b",
+                together("16-together-compact-first.png", 640, 480, 0, false), () -> clientSnapshot(b));
+        step("together-wrapped-compact-last", () -> {}, "b",
+                together("17-together-compact-last.png", 640, 480, -1, false), () -> clientSnapshot(b));
+        JsonObject compactOff = action("toggle_feeding", "18-compact-opt-out.png");
+        compactOff.addProperty("allow", false);
+        step("compact-book-opt-out", () -> {}, "b", compactOff, () -> {
+            require(!NomProgress.allowFeeding(b), "Compact book opt-out did not reach the server");
+            clientSnapshot(b);
+        });
+        step("compact-opt-out-rejects-feeding", () -> {}, "a",
+                interact(false, 1, "19-compact-opt-out-rejected-feed.png"), () -> {
+            requireInteractions(1); count(4);
+            state(a, 5, 3, 1); state(b, 5, 3, 1); shares(5);
+        }, 2);
+        JsonObject compactOn = action("toggle_feeding", null);
+        compactOn.addProperty("allow", true);
+        step("compact-book-re-enables-meals", () -> {}, "b", compactOn, () -> {
+            require(NomProgress.allowFeeding(b), "Compact book could not re-enable meals");
+            clientSnapshot(b);
+        });
+        step("together-reduced-motion-pagination", () -> {}, "b",
+                together("20-together-compact-reduced.png", 640, 480, -1, true), () -> clientSnapshot(b));
+        step("close-compact-book", () -> {}, "b", action("close_screen", null), () -> {});
+        step("hunger-half-cell-day-a", () -> { command("time set day"); hunger(5, 1); }, "a",
+                hungerCapture("21-hunger-half-cell-day.png", "NomFixtureB", 1, true), () -> state(b, 1, 3, 1));
+        step("hunger-seven-day-a", () -> hunger(5, 7), "a",
+                hungerCapture("22-hunger-seven-day.png", "NomFixtureB", 7, true), () -> state(b, 7, 3, 1));
+        step("hunger-full-day-a", () -> hunger(5, 20), "a",
+                hungerCapture("23-hunger-full-day.png", "NomFixtureB", 20, true), () -> state(b, 20, 3, 1));
+        step("hunger-five-night-a", () -> { command("time set midnight"); hunger(5, 5); }, "a",
+                hungerCapture("24-hunger-five-night-a.png", "NomFixtureB", 5, true), () -> state(b, 5, 3, 1));
+        step("hunger-five-night-b", () -> {}, "b",
+                hungerCapture("25-hunger-five-night-b.png", "NomFixtureA", 5, true), () -> state(a, 5, 3, 1));
+        JsonObject hide = action("toggle_hunger", null);
+        hide.addProperty("shown", false);
+        step("hunger-hide-through-book", () -> {}, "b", hide, () -> {});
+        step("hunger-local-hidden-b", () -> {}, "b",
+                hungerCapture("26-hunger-local-hidden.png", "NomFixtureA", 5, false), () -> {
+            state(a, 5, 3, 1); state(b, 5, 3, 1);
+        });
+        JsonObject show = action("toggle_hunger", null);
+        show.addProperty("shown", true);
+        step("hunger-show-through-book", () -> {}, "b", show, () -> {});
+        step("hunger-visible-after-restore-b", () -> {}, "b",
+                hungerCapture("27-hunger-restored.png", "NomFixtureA", 5, true), () -> {
+            state(a, 5, 3, 1); state(b, 5, 3, 1); shares(5);
+        });
+    }
+
+    private static JsonObject together(String screenshot, int width, int height, int page, boolean reduced) {
+        JsonObject result = action("together_page", screenshot);
+        result.addProperty("windowWidth", width);
+        result.addProperty("windowHeight", height);
+        result.addProperty("page", page);
+        result.addProperty("reducedMotion", reduced);
+        return result;
+    }
+
+    private static JsonObject hungerCapture(String screenshot, String target, int value, boolean visible) {
+        JsonObject result = capture(screenshot, false);
+        result.addProperty("target", target);
+        result.addProperty("expectedValue", value);
+        result.addProperty("expectHunger", visible);
+        return result;
     }
 
     private static JsonObject interact(boolean share, int clicks, String screenshot) {
@@ -502,7 +572,7 @@ public final class ConnectedServer {
     private static void writeProgress(String status) throws IOException {
         JsonObject result = new JsonObject();
         result.addProperty("schema", 1);
-        result.addProperty("suite", "connected-clients-beta3-v1");
+        result.addProperty("suite", "connected-clients-beta4-visual-fix-v1");
         result.addProperty("status", status);
         result.addProperty("clients", 2);
         result.addProperty("transport", "real-tcp-loopback");
@@ -521,7 +591,7 @@ public final class ConnectedServer {
         try {
             JsonObject result = new JsonObject();
             result.addProperty("schema", 1);
-            result.addProperty("suite", "connected-clients-beta3-v1");
+            result.addProperty("suite", "connected-clients-beta4-visual-fix-v1");
             result.addProperty("status", "failed");
             result.addProperty("scenario", stepIndex < STEPS.size() ? STEPS.get(stepIndex).name : "startup-or-finish");
             result.addProperty("failure_type", failure.getClass().getSimpleName());

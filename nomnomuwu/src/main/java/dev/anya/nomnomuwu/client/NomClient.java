@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Properties;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -192,13 +193,24 @@ public final class NomClient {
         pose.scale(0.022F, -0.022F, 0.022F);
         Matrix4f matrix = pose.last().pose();
         VertexConsumer vertices = event.getMultiBufferSource().getBuffer(RenderType.text(PIXEL));
-        rectangle(vertices, matrix, -22, -2, 22, 5, 0xDE17203C, event.getPackedLight());
+        // Text quads are sorted before drawing. Overlapping coplanar background,
+        // empty and filled quads can cover each other as their sort order changes.
+        // Tile the control with disjoint rectangles instead; every pixel has one owner.
+        // A status indicator stays readable independently of the player's world light.
+        int light = LightTexture.FULL_BRIGHT;
+        int border = 0xFF17203C;
+        rectangle(vertices, matrix, -22, -2, 22, 0, border, light);
+        rectangle(vertices, matrix, -22, 3, 22, 5, border, light);
+        rectangle(vertices, matrix, -22, 0, -20, 3, border, light);
+        rectangle(vertices, matrix, 19, 0, 22, 3, border, light);
         double fraction = (double) hunger.value / hunger.max;
         for (int part = 0; part < 10; part++) {
             float x = -20 + part * 4;
-            rectangle(vertices, matrix, x, 0, x + 3, 3, 0xFF514669, event.getPackedLight());
             float filled = (float) Math.max(0, Math.min(1, fraction * 10 - part));
-            if (filled > 0) rectangle(vertices, matrix, x, 0, x + 3 * filled, 3, 0xFFF3B6D7, event.getPackedLight());
+            float split = x + 3 * filled;
+            if (filled > 0) rectangle(vertices, matrix, x, 0, split, 3, 0xFFF3B6D7, light);
+            if (filled < 1) rectangle(vertices, matrix, split, 0, x + 3, 3, 0xFF514669, light);
+            if (part < 9) rectangle(vertices, matrix, x + 3, 0, x + 4, 3, border, light);
         }
         pose.popPose();
     }

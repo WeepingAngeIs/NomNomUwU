@@ -10,7 +10,7 @@ on:
         required: true
         default: build
         type: choice
-        options: [build, connected-beta3]
+        options: [build, connected-visual-fix]
 permissions:
   contents: read
 concurrency:
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-test:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode != 'connected-beta3') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-beta3]')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode != 'connected-visual-fix') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-visual-fix]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -117,8 +117,8 @@ jobs:
           path: nomnomuwu/build/evidence/
           if-no-files-found: error
           retention-days: 30
-  connected-beta3:
-    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[connected-beta3]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'connected-beta3') }}
+  connected-visual-fix:
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[connected-visual-fix]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'connected-visual-fix') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -128,11 +128,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Reuse exact green beta.3 JAR and prior evidence
+      - name: Preserve exact prior beta.3 connected evidence
         id: inputs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 nomnomuwu/scripts/fetch_connected_inputs.py
+        run: python3 nomnomuwu/scripts/visual_fix_inputs.py fetch
       - name: Pin matching Java 21.0.13.1 runtime
         # Versioned official archive and published SHA-256:
         # https://github.com/corretto/corretto-21/releases/tag/21.0.13.1.2
@@ -152,10 +152,15 @@ jobs:
         with:
           gradle-version: '8.14.3'
           cache-read-only: false
-      - name: Compile only disposable connected fixtures and prepare game launches
+      - name: Build narrow visual candidate and separate connected fixtures
         id: fixtures
-        run: gradle :nomnomuwu:prepareConnectedLaunches --stacktrace
-      - name: Verify actual connected clients against the unchanged packaged JAR
+        run: gradle :nomnomuwu:jar :nomnomuwu:sourcesJar :nomnomuwu:prepareConnectedLaunches --stacktrace
+      - name: Fingerprint candidate and verify only authorized client entries changed
+        id: fingerprint
+        run: |
+          python3 nomnomuwu/scripts/audit_jar.py
+          python3 nomnomuwu/scripts/visual_fix_inputs.py fingerprint
+      - name: Retest visual fixes and meals in two actual connected clients
         id: connected
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
@@ -166,21 +171,27 @@ jobs:
             sudo apt-get install -y xvfb libgl1-mesa-dri
           fi
           python3 nomnomuwu/scripts/run_connected.py
-      - name: Collect new connected evidence and preserved prior green evidence
+      - name: Confirm the tested candidate bytes remained unchanged
+        id: jar_audit
+        run: python3 nomnomuwu/scripts/audit_jar.py --verify-existing
+      - name: Collect original captures, pixel checks and preserved prior evidence
         id: evidence
         if: always()
         env:
           NOM_INPUTS_OUTCOME: ${{ steps.inputs.outcome }}
           NOM_FIXTURES_OUTCOME: ${{ steps.fixtures.outcome }}
           NOM_CONNECTED_OUTCOME: ${{ steps.connected.outcome }}
+          NOM_FINGERPRINT_OUTCOME: ${{ steps.fingerprint.outcome }}
+          NOM_JAR_AUDIT_OUTCOME: ${{ steps.jar_audit.outcome }}
         run: python3 nomnomuwu/scripts/collect_connected_evidence.py
-      - name: Upload unchanged tested beta.3 JAR
-        if: ${{ steps.inputs.outcome == 'success' }}
+      - name: Upload exact tested visual-fix candidate
+        if: ${{ steps.fingerprint.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: NomNomUwU-test-jar
           path: |
-            nomnomuwu/build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.3.jar
+            nomnomuwu/build/libs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.4.jar
+            nomnomuwu/build/libs/provenance.json
             nomnomuwu/build/connected-inputs/input-provenance.json
           if-no-files-found: error
           retention-days: 30

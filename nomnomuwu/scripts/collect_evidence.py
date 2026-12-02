@@ -16,7 +16,7 @@ import zipfile
 
 REPOSITORY = "WeepingAngeIs/NomNomUwU"
 EXPECTED_TESTS = 17
-EXPECTED_VERSION = "0.1.0-beta.3"
+EXPECTED_VERSION = "0.1.0-beta.4"
 EXPECTED_JAR = f"NomNomUwU-1.21.1-neoforge-{EXPECTED_VERSION}.jar"
 EXPECTED_RUNTIME = dict(minecraft="1.21.1", neoforge="21.1.249", java_feature=21,
                         java_runtime_version="21.0.13.1+2-LTS")
@@ -273,7 +273,7 @@ def main():
     metadata, metadata_ok = read_jar_metadata(jar_path)
     jar["metadata"] = metadata
     if not metadata_ok or filename != EXPECTED_JAR:
-        issues.append("Production JAR identity or declared dependency ranges do not match the exact beta.3 target.")
+        issues.append("Production JAR identity or declared dependency ranges do not match the exact beta.4 target.")
     source["production_jar"] = jar
     source["target"] = dict(**EXPECTED_RUNTIME, dependency_ranges=EXPECTED_RANGES,
                            basis="User-confirmed deployment version header; hosted runtime must match these versions.")

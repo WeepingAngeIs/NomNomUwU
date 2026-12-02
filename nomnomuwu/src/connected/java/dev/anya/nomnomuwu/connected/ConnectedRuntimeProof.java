@@ -3,6 +3,7 @@ package dev.anya.nomnomuwu.connected;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.InputStream;
 import java.net.JarURLConnection;
 import java.net.URI;
@@ -37,14 +38,12 @@ import net.neoforged.neoforge.internal.versions.neoforge.NeoForgeVersion;
  * and the final complete checkpoint from all three processes.
  */
 public final class ConnectedRuntimeProof {
-    public static final String PRODUCTION_SHA256 = "57d5e88ed0076ed64ecde48ad905c8162b7c9c20ad15f157c4bafa2797cd6c1a";
-    public static final long PRODUCTION_BYTES = 128750L;
-    private static final String VERSION = "0.1.0-beta.3";
+    private static String productionSha;
+    private static long productionBytes;
+    private static final String VERSION = "0.1.0-beta.4";
     private static final String PRODUCTION_FILE = "NomNomUwU-1.21.1-neoforge-" + VERSION + ".jar";
     private static final String FIXTURE_FILE = "NomNomUwU-connected-fixtures-" + VERSION + ".jar";
     private static final String FIXTURE_ID = "nomnomuwu_connected";
-    private static final String PRODUCTION_COMMIT = "f31c4f260408174974a97be2b52fefbd4d196582";
-    private static final String PRODUCTION_RUN = "46535644330";
     private static final String REPOSITORY = "WeepingAngeIs/NomNomUwU";
     private static final String JAVA_RUNTIME = "21.0.13.1+2-LTS";
     private static final List<String> COMMON_CLASSES = List.of(
@@ -90,7 +89,7 @@ public final class ConnectedRuntimeProof {
                 verifiedRole = role;
             }
             require(role.equals(verifiedRole), "CONNECTED_ROLE_CHANGED");
-            require(Files.size(productionPath) == PRODUCTION_BYTES && digest(productionPath).equals(PRODUCTION_SHA256),
+            require(Files.size(productionPath) == productionBytes && digest(productionPath).equals(productionSha),
                     "PRODUCTION_ARCHIVE_CHANGED_DURING_RUN");
             require(Files.size(fixturePath) == fixtureBytes && digest(fixturePath).equals(fixtureSha),
                     "FIXTURE_ARCHIVE_CHANGED_DURING_RUN");
@@ -135,11 +134,25 @@ public final class ConnectedRuntimeProof {
         require(harnessCommit.matches("[0-9a-f]{40}") && run.matches("[0-9]{1,20}"), "INVALID_WORKFLOW_IDENTITY");
         require(REPOSITORY.equals(requiredEnvironment("GITHUB_REPOSITORY")), "UNEXPECTED_WORKFLOW_REPOSITORY");
 
+        JsonObject expected = JsonParser.parseString(Files.readString(
+                Path.of(requiredProperty("nomnomuwu.expectedIdentity")))).getAsJsonObject();
+        require(expected.get("repository").getAsString().equals(REPOSITORY)
+                && expected.get("commit").getAsString().equals(harnessCommit)
+                && expected.get("run_id").getAsString().equals(run)
+                && expected.get("rebuilt").getAsBoolean(), "CANDIDATE_BUILD_PROVENANCE_MISMATCH");
+        JsonObject expectedJar = expected.getAsJsonObject("production_jar");
+        require(expectedJar.get("file").getAsString().equals(PRODUCTION_FILE)
+                && expectedJar.get("version").getAsString().equals(VERSION), "CANDIDATE_ARCHIVE_NAME_MISMATCH");
+        productionSha = expectedJar.get("sha256").getAsString();
+        productionBytes = expectedJar.get("bytes").getAsLong();
+        require(productionSha.matches("[0-9a-f]{64}") && productionBytes > 10000
+                && productionBytes < 5_000_000, "CANDIDATE_FINGERPRINT_INVALID");
+
         productionPath = expectedArchive("nomnomuwu.expectedJar", PRODUCTION_FILE);
         fixturePath = expectedArchive("nomnomuwu.expectedFixtureJar", FIXTURE_FILE);
         require(!Files.isSameFile(productionPath, fixturePath), "PRODUCTION_AND_FIXTURE_MUST_DIFFER");
-        require(Files.size(productionPath) == PRODUCTION_BYTES && digest(productionPath).equals(PRODUCTION_SHA256),
-                "EXACT_BETA3_PRODUCTION_JAR_MISMATCH");
+        require(Files.size(productionPath) == productionBytes && digest(productionPath).equals(productionSha),
+                "EXACT_CANDIDATE_PRODUCTION_JAR_MISMATCH");
         fixtureSha = digest(fixturePath);
         fixtureBytes = Files.size(fixturePath);
         require(fixtureBytes > 0 && fixtureBytes <= 5_000_000, "INVALID_FIXTURE_SIZE");
@@ -177,9 +190,9 @@ public final class ConnectedRuntimeProof {
         origin.add("code_sources", origins);
         JsonObject productionSource = new JsonObject();
         productionSource.addProperty("repository", REPOSITORY);
-        productionSource.addProperty("commit", PRODUCTION_COMMIT);
-        productionSource.addProperty("run_id", PRODUCTION_RUN);
-        productionSource.addProperty("reused_without_rebuild", true);
+        productionSource.addProperty("commit", harnessCommit);
+        productionSource.addProperty("run_id", run);
+        productionSource.addProperty("reused_without_rebuild", false);
         JsonObject harnessSource = new JsonObject();
         harnessSource.addProperty("repository", REPOSITORY);
         harnessSource.addProperty("commit", harnessCommit);

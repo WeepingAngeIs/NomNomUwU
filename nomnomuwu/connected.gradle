@@ -1,6 +1,7 @@
-// Hosted connected-client verification consumes the already-delivered beta.3 bytes.
-// It compiles only a separate fixture mod. No production rebuild is part of this batch.
-def verifiedBeta3 = file('build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.3.jar')
+// Build the narrow visual-fix candidate, then load only its packaged bytes.
+// The separate connected companion never enters the production artifact.
+def connectedProductionJar = tasks.named('jar', Jar)
+def connectedProductionFile = connectedProductionJar.flatMap { it.archiveFile }
 def connectedRoot = file('run-connected/shared')
 sourceSets {
     connected {}
@@ -15,7 +16,7 @@ neoForge.addModdingDependenciesTo sourceSets.connectedRuntime
 
 def connectedFixtureJar = tasks.register('connectedFixtureJar', Jar) {
     group = 'verification'
-    description = 'Packages the disposable two-client driver, separate from the unchanged beta.3 JAR.'
+    description = 'Packages the disposable two-client driver, separate from the production candidate JAR.'
     archiveBaseName = 'NomNomUwU-connected-fixtures'
     destinationDirectory = layout.buildDirectory.dir('connected-fixtures')
     from sourceSets.connected.output
@@ -23,20 +24,19 @@ def connectedFixtureJar = tasks.register('connectedFixtureJar', Jar) {
             'Implementation-Version': project.version }
 }
 dependencies {
-    connectedImplementation files(verifiedBeta3)
-    connectedRuntimeRuntimeOnly files(verifiedBeta3, connectedFixtureJar.flatMap { it.archiveFile })
+    connectedImplementation files(connectedProductionFile)
+    connectedRuntimeRuntimeOnly files(connectedProductionFile, connectedFixtureJar.flatMap { it.archiveFile })
 }
 
 def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
     dependsOn connectedFixtureJar
     doLast {
-        if (!verifiedBeta3.isFile() || verifiedBeta3.length() != 128750L ||
-                java.security.MessageDigest.getInstance('SHA-256').digest(verifiedBeta3.bytes).encodeHex().toString()
-                        != '57d5e88ed0076ed64ecde48ad905c8162b7c9c20ad15f157c4bafa2797cd6c1a') {
-            throw new GradleException('Connected verification requires the exact previously delivered beta.3 JAR.')
+        def verifiedProduction = connectedProductionFile.get().asFile.canonicalFile
+        if (!verifiedProduction.isFile() || verifiedProduction.length() == 0) {
+            throw new GradleException('Connected verification requires a built production archive.')
         }
         def runtimeFiles = sourceSets.connectedRuntime.runtimeClasspath.files.collect { it.canonicalFile }.toSet()
-        if (runtimeFiles.any { it.isDirectory() } || !runtimeFiles.contains(verifiedBeta3.canonicalFile) ||
+        if (runtimeFiles.any { it.isDirectory() } || !runtimeFiles.contains(verifiedProduction) ||
                 !runtimeFiles.contains(connectedFixtureJar.get().archiveFile.get().asFile.canonicalFile)) {
             throw new GradleException('Connected runtime must load the verified production and fixture archives only.')
         }
@@ -55,7 +55,8 @@ def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
         systemProperty 'nomnomuwu.connected', 'true'
         systemProperty 'nomnomuwu.connectedRoot', connectedRoot.absolutePath
         systemProperty 'nomnomuwu.connectedRole', role
-        systemProperty 'nomnomuwu.expectedJar', verifiedBeta3.absolutePath
+        systemProperties.put('nomnomuwu.expectedJar', connectedProductionFile.map { it.asFile.absolutePath })
+        systemProperty 'nomnomuwu.expectedIdentity', file('build/connected-inputs/input-provenance.json').absolutePath
         systemProperties.put('nomnomuwu.expectedFixtureJar', connectedFixtureJar.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
         systemProperty 'nomnomuwu.runtimeProof', new File(connectedRoot, "runtime-${role}.json").absolutePath
         if (role == 'server') {

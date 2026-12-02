@@ -13,7 +13,6 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "run-connected"
 SHARED = RUN / "shared"
-SHA = "57d5e88ed0076ed64ecde48ad905c8162b7c9c20ad15f157c4bafa2797cd6c1a"
 PROCESSES = []
 LOGS = []
 
@@ -91,9 +90,18 @@ def selected_diagnostics():
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_REPOSITORY") != "WeepingAngeIs/NomNomUwU":
         raise RuntimeError("Hosted-only supervisor refuses a local or unrelated launch")
-    jar = ROOT / "build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.3.jar"
-    if jar.stat().st_size != 128750 or hashlib.sha256(jar.read_bytes()).hexdigest() != SHA:
-        raise RuntimeError("Exact beta.3 input JAR mismatch")
+    identity = read_json(ROOT / "build/connected-inputs/input-provenance.json")
+    if (not identity or identity.get("repository") != "WeepingAngeIs/NomNomUwU"
+            or identity.get("commit") != os.environ.get("GITHUB_SHA")
+            or identity.get("run_id") != os.environ.get("GITHUB_RUN_ID") or identity.get("rebuilt") is not True):
+        raise RuntimeError("CANDIDATE_BUILD_PROVENANCE_MISMATCH")
+    expected = identity["production_jar"]
+    if expected["file"] != "NomNomUwU-1.21.1-neoforge-0.1.0-beta.4.jar":
+        raise RuntimeError("CANDIDATE_NAME_MISMATCH")
+    jar = ROOT / "build/libs" / expected["file"]
+    sha = expected["sha256"]
+    if jar.stat().st_size != expected["bytes"] or hashlib.sha256(jar.read_bytes()).hexdigest() != sha:
+        raise RuntimeError("CANDIDATE_INPUT_JAR_MISMATCH")
     # Never remove or open a pre-existing world. Each Actions workspace is disposable.
     if (RUN / "server/fixture-world").exists() or (SHARED / "supervisor-result.json").exists():
         raise RuntimeError("Connected verification requires a fresh disposable run directory")
@@ -117,8 +125,8 @@ def main():
             "guiScale:2\npauseOnLostFocus:false\nonboardAccessibility:false\ntutorialStep:none\n"
             "narrator:0\nfullscreen:false\nsoundCategory_master:0.0\nskipMultiplayerWarning:true\n")
     outcome = {"status": "failed", "process_scope": "one dedicated server and two independent graphical client JVMs",
-               "network_scope": "runner loopback only", "production_rebuilt": False,
-               "tested_jar_sha256": SHA, "emi_installed": False, "started_roles": []}
+               "network_scope": "runner loopback only", "production_rebuilt": True,
+               "tested_jar_sha256": sha, "emi_installed": False, "started_roles": []}
     try:
         server = start("server", ["bash", launches["server"]], clean_env())
         outcome["started_roles"].append("server")
@@ -160,7 +168,7 @@ def main():
             time.sleep(1)
         else:
             raise RuntimeError("CONNECTED_SCENARIO_TIMEOUT")
-        if hashlib.sha256(jar.read_bytes()).hexdigest() != SHA:
+        if hashlib.sha256(jar.read_bytes()).hexdigest() != sha:
             raise RuntimeError("PRODUCTION_JAR_CHANGED_DURING_RUN")
         outcome["production_bytes_unchanged_after_run"] = True
     except Exception as error:

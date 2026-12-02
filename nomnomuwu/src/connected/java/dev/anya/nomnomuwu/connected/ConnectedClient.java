@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.anya.nomnomuwu.client.NomClient;
 import dev.anya.nomnomuwu.client.NomJournalScreen;
+import dev.anya.nomnomuwu.client.BookUi;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -13,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -21,6 +23,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -138,6 +141,7 @@ public final class ConnectedClient {
                 case "journal_tab" -> journalTab(minecraft);
                 case "toggle_feeding" -> toggleFeeding(minecraft);
                 case "toggle_hunger" -> toggleHunger(minecraft);
+                case "together_page" -> togetherPage(minecraft);
                 case "recipe" -> recipe(minecraft);
                 case "close_screen" -> closeScreen(minecraft);
                 case "finish" -> finish(minecraft);
@@ -201,10 +205,13 @@ public final class ConnectedClient {
             require(hunger.get("cacheFresh").getAsBoolean(), "Nearby hunger snapshot is stale or absent");
             require(hunger.get("cacheContainsTarget").getAsBoolean(), "Nearby hunger snapshot lacks the other player");
             require(hunger.get("eligibleForBar").getAsBoolean() == expected, "Nearby hunger visibility differs from expected state");
+            if (command.has("expectedValue")) require(hunger.get("value").getAsInt() == number(command, "expectedValue", -1),
+                    "Displayed hunger snapshot differs from the authoritative fixture value");
             if (expected) require(targetNameTagFrames > 0, "No name-tag render event observed for nearby player");
             hunger.addProperty("nameTagRenderFrames", targetNameTagFrames);
             hunger.addProperty("pixelProof", "original screenshot requires visual inspection");
             facts.add("hunger", hunger);
+            facts.addProperty("dayTime", minecraft.level.getDayTime());
             CHECKS.put(expected ? "targetedHungerInputsObserved" : "hiddenHungerInputsObserved", true);
             advance(2);
         }
@@ -271,6 +278,125 @@ public final class ConnectedClient {
             CHECKS.put("localHungerControlThroughBook", true);
             completeWithCapture(minecraft);
         }
+    }
+
+    private static void togetherPage(Minecraft minecraft) throws Exception {
+        int windowWidth = number(command, "windowWidth", 960);
+        int windowHeight = number(command, "windowHeight", 640);
+        boolean reduced = flag(command, "reducedMotion", false);
+        if (step == 0) {
+            require((windowWidth == 960 && windowHeight == 640) || (windowWidth == 640 && windowHeight == 480),
+                    "Unsupported fixture viewport");
+            minecraft.options.guiScale().set(2);
+            GLFW.glfwSetWindowSize(minecraft.getWindow().getWindow(), windowWidth, windowHeight);
+            advance(1);
+        } else if (step == 1 && elapsed(350)) {
+            if (minecraft.getWindow().getGuiScaledWidth() != windowWidth / 2
+                    || minecraft.getWindow().getGuiScaledHeight() != windowHeight / 2) return;
+            if (!ensureJournal(minecraft)) return;
+            activate(minecraft.screen, "Together");
+            if (NomClient.reducedMotion() != reduced)
+                activate(minecraft.screen, reduced ? "Motion: on" : "Motion: reduced");
+            focus(minecraft.screen, findButton(minecraft.screen, "Together"));
+            require(minecraft.screen.keyPressed(GLFW.GLFW_KEY_HOME, 0, 0), "Together Home navigation failed");
+            advance(2);
+        } else if (step == 2 && settled(minecraft.screen)) {
+            require(minecraft.screen instanceof NomJournalScreen, "Together page lost journal");
+            int current = (int) instanceField(minecraft.screen, "page");
+            int pages = ((List<?>) instanceField(minecraft.screen, "togetherPageStarts")).size();
+            int wanted = number(command, "page", 0) < 0 ? pages - 1 : number(command, "page", 0);
+            require(wanted >= 0 && wanted < pages, "Together requested page outside bounds");
+            if (current < wanted) {
+                require(minecraft.screen.keyPressed(GLFW.GLFW_KEY_PAGE_DOWN, 0, 0), "Together PageDown failed");
+                if (reduced) require(!((NomJournalScreen) minecraft.screen).pageTurnActive(), "Reduced motion started a page animation");
+                CHECKS.put("togetherKeyboardPagination", true);
+                advance(2);
+                return;
+            }
+            require(current == wanted, "Together keyboard navigation skipped requested page");
+            require(NomClient.reducedMotion() == reduced, "Motion preference differs from the book control");
+            if (reduced) CHECKS.put("togetherReducedMotion", true);
+            facts.add("togetherLayout", inspectTogetherLayout(minecraft));
+            addSnapshotFacts();
+            advance(3);
+        }
+        if (step == 3) completeWithCapture(minecraft);
+    }
+
+    private static JsonObject inspectTogetherLayout(Minecraft minecraft) throws Exception {
+        Screen screen = minecraft.screen;
+        require((int) instanceField(screen, "tab") == 3, "Together tab is not selected");
+        List<?> rows = (List<?>) instanceField(screen, "rows");
+        List<?> wrapped = (List<?>) instanceField(screen, "togetherRows");
+        List<?> starts = (List<?>) instanceField(screen, "togetherPageStarts");
+        BookUi.Rect area = (BookUi.Rect) instanceField(screen, "listArea");
+        int rowsY = (int) instanceField(screen, "rowsY");
+        int pagerY = (int) instanceField(screen, "pagerY");
+        int available = pagerY - rowsY - 3;
+        require(rows.size() == 10 && rows.size() == wrapped.size() && starts.size() > 1,
+                "Expected all ten Together entries and multiple pages");
+        JsonArray rowFacts = new JsonArray();
+        for (int index = 0; index < rows.size(); index++) {
+            Object row = rows.get(index), layout = wrapped.get(index);
+            int height = (int) recordValue(layout, "height");
+            require(height > 0 && height <= available, "A Together row exceeds the usable page height");
+            JsonObject details = new JsonObject();
+            details.addProperty("index", index);
+            details.addProperty("height", height);
+            for (String part : new String[] {"title", "subtitle"}) {
+                List<?> lines = (List<?>) recordValue(layout, part);
+                StringBuilder restored = new StringBuilder();
+                JsonArray rendered = new JsonArray();
+                for (Object value : lines) {
+                    FormattedCharSequence line = (FormattedCharSequence) value;
+                    require(minecraft.font.width(line) <= area.width() - 10, "Wrapped Together text exceeds the page width");
+                    StringBuilder text = new StringBuilder();
+                    line.accept((offset, style, codepoint) -> { text.appendCodePoint(codepoint); return true; });
+                    if (!restored.isEmpty()) restored.append(' ');
+                    restored.append(text);
+                    rendered.add(text.toString());
+                }
+                String original = (String) recordValue(row, part);
+                require(restored.toString().trim().replaceAll("\\s+", " ").equals(original.trim().replaceAll("\\s+", " ")),
+                        "Together wrapping lost text");
+                details.add(part, rendered);
+            }
+            rowFacts.add(details);
+        }
+        for (int page = 0; page < starts.size(); page++) {
+            int first = ((Number) starts.get(page)).intValue();
+            int end = page + 1 < starts.size() ? ((Number) starts.get(page + 1)).intValue() : rows.size();
+            require(first >= 0 && end > first && end <= rows.size(), "Invalid Together page boundary");
+            int bottom = rowsY;
+            for (int index = first; index < end; index++) bottom += (int) recordValue(wrapped.get(index), "height");
+            require(bottom <= pagerY - 3, "Together page overlaps navigation controls");
+        }
+        for (var child : screen.children()) if (child instanceof AbstractWidget widget && widget.visible)
+            require(widget.getX() >= 0 && widget.getY() >= 0 && widget.getX() + widget.getWidth() <= screen.width
+                    && widget.getY() + widget.getHeight() <= screen.height, "Book control is outside the viewport");
+        JsonObject result = new JsonObject();
+        result.addProperty("guiWidth", screen.width);
+        result.addProperty("guiHeight", screen.height);
+        result.addProperty("page", (int) instanceField(screen, "page") + 1);
+        result.addProperty("pages", starts.size());
+        result.addProperty("allRowsFit", true);
+        result.addProperty("allTextPreserved", true);
+        result.addProperty("controlsInViewport", true);
+        result.add("rows", rowFacts);
+        CHECKS.put(screen.width >= 440 ? "togetherSpreadWrapped" : "togetherCompactWrapped", true);
+        return result;
+    }
+
+    private static Object instanceField(Object instance, String name) throws Exception {
+        Field field = instance.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(instance);
+    }
+
+    private static Object recordValue(Object instance, String name) throws Exception {
+        Method method = instance.getClass().getDeclaredMethod(name);
+        method.setAccessible(true);
+        return method.invoke(instance);
     }
 
     private static void recipe(Minecraft minecraft) throws Exception {
@@ -518,7 +644,7 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", "connected-clients-v1");
+        result.addProperty("suite", "connected-clients-visual-fix-v2");
         result.addProperty("role", ROLE);
         result.addProperty("passed", passed);
         result.addProperty("status", passed ? "passed" : finished ? "failed" : "running");

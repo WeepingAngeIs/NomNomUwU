@@ -9,7 +9,31 @@ If an upload to this existing isolated branch is denied, stop at that boundary
 and report it. Do not change visibility, switch repositories or upload routes,
 or publish elsewhere to work around the denial.
 
-## Exact beta.3 deployment target and packaged runtime
+## Current user-authorized beta.4 visual fixes
+
+The user explicitly authorized fixing the confirmed hunger-fill contrast and
+Together-page clipping, then retesting with two real connected clients. This
+new batch replaces the completed beta.3 batch's no-production-change constraint
+for these two client fixes only. Work solo. Keep gameplay, progression, settings,
+assets, reduced motion and dependency ranges intact. The production candidate is
+`0.1.0-beta.4`; compile it only in the existing standard free hosted workflow.
+
+Use commit marker `[connected-visual-fix]`. Reuse the complete original evidence
+from green connected run `46809339604` and its nested run `46535644330` evidence.
+Do not rerun the prior headless/synthetic UI jobs. Verify byte-identical production
+entries outside `NomClient`, `NomJournalScreen` and version metadata against the
+exact beta.3 archive. Three fresh packaged runtime proofs, server plus two clients,
+must bind the new candidate's pre-launch fingerprint to all actual captures.
+
+Retest the ordinary meal/book entry points, Together wrapping and pagination at
+480x320 and 320x240 GUI sizes, opt-out, reduced motion, and visible hunger pixels
+at half-cell, partial and full values in daylight and darkness. Keep original
+PNGs unchanged in `NomNomUwU-evidence`; distinguish automated pixel/layout checks
+from subsequent visual inspection. No exact approved EMI artifact is established;
+do not substitute a current public release. Stop at a denied existing-branch
+upload, without changing route or initiating new publication.
+
+## Exact deployment target and packaged runtime
 
 The user-confirmed deployment version header is Minecraft **1.21.1**, NeoForge
 **21.1.249**, Java feature **21**, and `java.runtime.version`
@@ -22,7 +46,8 @@ motion while completing this compatibility work.
 Runtime verification must load the built production JAR plus a separate built
 fixture JAR. Do not substitute main-source output directories or source-set
 mod loading for a packaged-JAR check. Audit the same production bytes before
-and after runtime checks. Require sanitized `runtime-proof.json` files from
+and after runtime checks. For the full headless/synthetic UI batch, require
+sanitized `runtime-proof.json` files from
 both `run-gametest/` and `run-client-smoke/`, covering actual code/resource JAR
 origins, raw SHA-256 and bytes, source commit/run, actual runtime versions,
 declared ranges, fixture identity, and completion checkpoints. Required ranges
@@ -58,7 +83,7 @@ Exclude player/world data, secrets, raw launcher/debug logs, and unauthorized
 assets. Use disposable test fixtures and allowlisted result excerpts. Report
 missing captures or unverified scenarios honestly. See `EVIDENCE.md`.
 
-## Connected beta.3 batch
+## Completed historical connected beta.3 batch
 
 The authorized connected-client batch reuses the exact production artifact from
 green run `46535644330`, source `f31c4f260408174974a97be2b52fefbd4d196582`:

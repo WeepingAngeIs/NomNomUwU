@@ -14,7 +14,7 @@ import zipfile
 MC = "1.21.1"
 NEOFORGE = "21.1.249"
 JAVA_RUNTIME = "21.0.13.1+2-LTS"
-VERSION = "0.1.0-beta.3"
+VERSION = "0.1.0-beta.4"
 RANGES = {"minecraft": "[1.21.1]", "neoforge": "[21.1.249]", "loader": "[4,)", "java": "[21,22)"}
 
 

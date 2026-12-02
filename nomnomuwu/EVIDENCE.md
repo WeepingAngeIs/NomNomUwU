@@ -1,8 +1,48 @@
 # Screenshot and test evidence
 
-## Independent connected-client batch
+## Current candidate: beta.4 visual fixes
 
-The `connected-beta3` job in the existing workflow consumes the exact green
+The user authorized correcting hunger-fill contrast and Together text clipping,
+then retesting the actual player/book entry points with two connected clients.
+The existing workflow's `connected-visual-fix` job builds the candidate and a
+separate disposable companion on the standard free hosted runner. All three
+game processes load packaged archives. Runtime remains Minecraft 1.21.1,
+NeoForge 21.1.249 and Java 21.0.13.1+2-LTS, with the same exact dependency ranges.
+
+Production changes are limited to `NomClient`, `NomJournalScreen` and version
+metadata. Hunger cells and their frame use disjoint, fully lit geometry so
+coplanar background/empty quads cannot cover the pink fill. Together entries
+wrap complete titles/descriptions and paginate by measured height. Keyboard
+navigation, server-owned progress, food rules and receiving preference remain.
+
+The hosted pre-launch audit compares every production archive entry against the
+exact beta.3 archive and rejects unrelated changes. The new fingerprint is
+checked at runtime in the dedicated server and both graphical clients, then
+checked again after completion. The collector binds original captures to this
+new commit/run/JAR; it does not claim that historical tests ran on beta.4.
+
+The connected scenario contract includes 38 steps and 27 original screenshots:
+the existing meal/opt-out/book loop, Together pages at 480x320 and 320x240 GUI
+sizes, keyboard pagination/reduced motion, and hunger at 1, 5, 7 and 20 points,
+including both clients at night and local hide/show controls. Eight original
+framebuffers receive pixel checks for filled fraction, contrast and hidden state.
+Layout checks require complete text and page/control bounds; original images
+still require visual inspection. These are required gates, not preclaimed passes.
+
+`NomNomUwU-evidence` contains all new originals and preserves the entire evidence
+from [connected beta.3 run 46809339604](https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46809339604)
+under `prior-beta3-connected/`, including its known contrast/clipping defects.
+Its nested 17 headless tests and 11 synthetic UI captures retain their original
+[run 46535644330](https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46535644330)
+scope. Those jobs are not rerun; headless checks have no screenshots.
+
+Installed EMI is blocked by the missing exact approved fixture identity. No
+EMI artifact is substituted, downloaded or published. This fixture does not
+establish full Unyielding pack compatibility or Internet latency behavior.
+
+## Historical independent connected beta.3 batch
+
+The completed `connected-beta3` job consumed the exact green
 beta.3 JAR from run [46535644330](https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46535644330).
 Its production source is `f31c4f260408174974a97be2b52fefbd4d196582`, size
 128,750 bytes and SHA-256
@@ -29,7 +69,7 @@ identity was found. The connected cookbook check verifies the actual revealed
 recipe entry and truthful disabled EMI control. It does not establish installed
 EMI behavior, full Unyielding pack compatibility, or real Internet latency.
 
-## Current candidate: beta.3 for the confirmed deployment target
+## Previous candidate: beta.3 for the confirmed deployment target
 
 Anya confirmed the deployment version header as **Minecraft 1.21.1**,
 **NeoForge 21.1.249**, **Java feature 21**, and

@@ -30,7 +30,7 @@ import net.neoforged.neoforge.internal.versions.neoforge.NeoForgeVersion;
 
 /** Test-companion-only proof of the exact archive and runtime actually loaded by the game. */
 public final class RuntimeIdentityProbe {
-    private static final String VERSION = "0.1.0-beta.3";
+    private static final String VERSION = "0.1.0-beta.4";
     private static final String PRODUCTION_FILE = "NomNomUwU-1.21.1-neoforge-" + VERSION + ".jar";
     private static final String FIXTURE_FILE = "NomNomUwU-test-fixtures-" + VERSION + ".jar";
     private static final String JAVA_RUNTIME = "21.0.13.1+2-LTS";

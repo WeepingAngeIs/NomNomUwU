@@ -18,6 +18,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
@@ -31,6 +32,8 @@ public final class NomJournalScreen extends Screen {
     private final List<Row> rows = new ArrayList<>();
     private final List<BookButton> recipeButtons = new ArrayList<>();
     private final List<BookButton> tabButtons = new ArrayList<>();
+    private final List<TogetherRow> togetherRows = new ArrayList<>();
+    private final List<Integer> togetherPageStarts = new ArrayList<>();
     private JsonObject snapshot;
     private BookUi.Frame book;
     private BookUi.Rect listArea;
@@ -214,6 +217,7 @@ public final class NomJournalScreen extends Screen {
         }
         String needle = query.trim().toLowerCase(Locale.ROOT);
         if (!needle.isEmpty()) rows.removeIf(row -> !(row.title + " " + row.subtitle).toLowerCase(Locale.ROOT).contains(needle));
+        layoutTogetherRows();
         page = Math.max(0, Math.min(page, pages() - 1));
         updatePage();
     }
@@ -223,7 +227,40 @@ public final class NomJournalScreen extends Screen {
                 Math.min(count, goal) + "/" + goal + " · " + description, "", null));
     }
 
-    private int pages() { return Math.max(1, (rows.size() + Math.max(1, rowCount) - 1) / Math.max(1, rowCount)); }
+    private void layoutTogetherRows() {
+        togetherRows.clear();
+        togetherPageStarts.clear();
+        if (tab != 3 || listArea == null) return;
+        int textWidth = Math.max(1, listArea.width() - 10);
+        int availableHeight = Math.max(1, pagerY - rowsY - 3);
+        int used = 0;
+        for (int index = 0; index < rows.size(); index++) {
+            Row row = rows.get(index);
+            List<FormattedCharSequence> title = font.split(Component.literal(row.title), textWidth);
+            List<FormattedCharSequence> subtitle = font.split(Component.literal(row.subtitle), textWidth);
+            int height = 6 + (title.size() + subtitle.size()) * (font.lineHeight + 2);
+            if (index == 0 || used + height > availableHeight) {
+                togetherPageStarts.add(index);
+                used = 0;
+            }
+            togetherRows.add(new TogetherRow(title, subtitle, height));
+            used += height;
+        }
+    }
+
+    private int pages() {
+        return tab == 3 ? Math.max(1, togetherPageStarts.size())
+                : Math.max(1, (rows.size() + Math.max(1, rowCount) - 1) / Math.max(1, rowCount));
+    }
+
+    private int firstRow() {
+        return tab == 3 ? (togetherPageStarts.isEmpty() ? 0 : togetherPageStarts.get(page)) : page * rowCount;
+    }
+
+    private int endRow() {
+        return tab == 3 ? (page + 1 < togetherPageStarts.size() ? togetherPageStarts.get(page + 1) : rows.size())
+                : Math.min(rows.size(), firstRow() + rowCount);
+    }
 
     private void changePage(int delta) {
         int destination = Math.max(0, Math.min(pages() - 1, page + delta));
@@ -246,8 +283,8 @@ public final class NomJournalScreen extends Screen {
         for (BookButton button : recipeButtons) removeWidget(button);
         recipeButtons.clear();
         if (tab != 2) return;
-        int first = page * rowCount;
-        int end = Math.min(rows.size(), first + rowCount);
+        int first = firstRow();
+        int end = endRow();
         for (int index = first; index < end; index++) {
             Row row = rows.get(index);
             RecipeButton button = new RecipeButton(listArea.x(), rowsY + (index - first) * 26, listArea.width(), row,
@@ -285,14 +322,18 @@ public final class NomJournalScreen extends Screen {
         }
         drawSearch(graphics);
         Row hovered = null;
-        int first = page * rowCount;
-        int end = Math.min(rows.size(), first + rowCount);
+        int first = firstRow();
+        int end = endRow();
+        int entryY = rowsY;
         if (tab != 2) for (int index = first; index < end; index++) {
             Row row = rows.get(index);
-            int y = rowsY + (index - first) * 26;
-            boolean over = mouseX >= listArea.x() && mouseX < listArea.right() && mouseY >= y && mouseY < y + 24;
-            drawEntry(graphics, font, listArea.x(), y, listArea.width(), row, over);
+            int height = tab == 3 ? togetherRows.get(index).height : 26;
+            boolean over = mouseX >= listArea.x() && mouseX < listArea.right()
+                    && mouseY >= entryY && mouseY < entryY + height;
+            if (tab == 3) drawTogetherEntry(graphics, listArea.x(), entryY, listArea.width(), togetherRows.get(index), over);
+            else drawEntry(graphics, font, listArea.x(), entryY, listArea.width(), row, over);
             if (over) hovered = row;
+            entryY += height;
         }
         if (rows.isEmpty()) drawEmpty(graphics);
         String label = (page + 1) + " / " + pages();
@@ -393,6 +434,20 @@ public final class NomJournalScreen extends Screen {
         drawEntryContents(graphics, font, x, y, width, row);
     }
 
+    private void drawTogetherEntry(GuiGraphics graphics, int x, int y, int width, TogetherRow row, boolean hover) {
+        graphics.fill(x, y, x + width, y + row.height - 2, hover ? 0xA5ECD4CA : 0x55E5D6C1);
+        graphics.fill(x + 3, y + row.height - 3, x + width - 3, y + row.height - 2, 0x77C6AD94);
+        int lineY = y + 3;
+        for (FormattedCharSequence line : row.title) {
+            graphics.drawString(font, line, x + 5, lineY, INK, false);
+            lineY += font.lineHeight + 2;
+        }
+        for (FormattedCharSequence line : row.subtitle) {
+            graphics.drawString(font, line, x + 5, lineY, MUTED, false);
+            lineY += font.lineHeight + 2;
+        }
+    }
+
     private static void drawEntryContents(GuiGraphics graphics, Font font, int x, int y, int width, Row row) {
         ItemStack icon = icon(row.itemId);
         int textX = x + 5;
@@ -414,8 +469,8 @@ public final class NomJournalScreen extends Screen {
     public Component getNarrationMessage() {
         MutableComponent message = Component.literal("NomNomUwU. " + TABS[tab] + ". " + chapterSummary(tab)
                 + ". Page " + (page + 1) + " of " + pages() + ". ");
-        int first = page * Math.max(1, rowCount);
-        int end = Math.min(rows.size(), first + Math.max(1, rowCount));
+        int first = firstRow();
+        int end = endRow();
         if (rows.isEmpty()) {
             message.append("No matching entries on this page. ");
         } else {
@@ -467,6 +522,7 @@ public final class NomJournalScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     private record Row(String title, String subtitle, String itemId, JsonObject recipe) {}
+    private record TogetherRow(List<FormattedCharSequence> title, List<FormattedCharSequence> subtitle, int height) {}
 
     private static final class RecipeButton extends BookButton {
         private final Row row;
