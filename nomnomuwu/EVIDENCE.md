@@ -1,5 +1,19 @@
 # Narrow world visibility follow-up
 
+## Candidate and original evidence identities
+
+The production archive remains `NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar`,
+built at `a204225a735dfd34856cd4ecf87abc679a27674a` in run `46939868842`.
+The follow-up fixture began at `36970870043801705c42f088c0985a4579f7617a`;
+it does not rebuild or modify that archive.
+
+The follow-up must retain the source run's 22 original images and passed
+33-step native menu result under `prior-world-view/`, with its original
+incomplete manifest. Its own eight new world/cookbook originals belong to the
+new run and harness commit recorded by the collector. A passing narrow probe
+does not change the source workflow's failure status or turn prior beta.5 audio
+and beta.4 two-client checks into new beta.6 reruns.
+
 ## Current narrow world-visibility follow-up
 
 Run 46939868842, production/harness commit
