@@ -15,6 +15,14 @@ the hosted Escape callback did not open PauseScreen. Correct only the fixture
 menu-entry step. Retain all 12 original attempt files, including the OFF capture,
 with failed/incomplete status and unchanged provenance; do not repeat any meals.
 
+Second attempt 46995799063 (eb4861a8aaace58582fda4d7610e1620063cf0e1)
+also stopped at the fixture screen-name assertion before departure. Continue
+by inspecting the actual native controls instead of requiring a particular
+runtime simple name; record the observed screen names and guard against input
+driver re-entry during vanilla redraw. Keep all connection/identity/preference
+assertions intact. Preserve the second attempt's 12 original files separately
+with incomplete status, and shared prior subtrees only once.
+
 Use marker `[recipient-rejoin-beta6]` on the existing authorized isolated branch
 and the same free standard Ubuntu 24.04 two-client dedicated-server fixture.
 Reuse the production JAR without rebuilding: NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar,

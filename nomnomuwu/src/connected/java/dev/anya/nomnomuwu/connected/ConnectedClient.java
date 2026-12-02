@@ -87,6 +87,7 @@ public final class ConnectedClient {
     private static Object snapshotBeforeDisconnect;
     private static boolean expectedDisconnected;
     private static boolean cacheClearedWhileDisconnected;
+    private static boolean drivingRejoinInput;
 
     private ConnectedClient() {}
 
@@ -109,6 +110,8 @@ public final class ConnectedClient {
     @SubscribeEvent
     public static void render(RenderFrameEvent.Post event) {
         if (!ENABLED || finished) return;
+        if (REJOIN_BETA6 && drivingRejoinInput) return;
+        drivingRejoinInput = REJOIN_BETA6;
         Minecraft minecraft = Minecraft.getInstance();
         try {
             if (!optionsSet && minecraft.options != null) {
@@ -190,6 +193,8 @@ public final class ConnectedClient {
             }
         } catch (Throwable failure) {
             fail(minecraft, failure);
+        } finally {
+            drivingRejoinInput = false;
         }
     }
 
@@ -535,28 +540,34 @@ public final class ConnectedClient {
             // The hosted Escape callback did not open the pause menu in the first
             // attempt. Enter the real vanilla menu, then use its actual Disconnect
             // control; never invoke a disconnect/login handler or create a screen.
-            minecraft.pauseGame(false);
             facts.addProperty("pauseMenuEntryPoint", "Minecraft.pauseGame(false)");
             advance(1);
+            minecraft.pauseGame(false);
+            facts.addProperty("pauseScreenAfterEntry", screenName(minecraft));
         } else if (step == 1 && elapsed(300)) {
-            require(screenName(minecraft).equals("PauseScreen"), "Vanilla pause entry point must open the native menu");
+            facts.addProperty("pauseScreenBeforeDisconnect", screenName(minecraft));
+            require(minecraft.screen != null && !(minecraft.screen instanceof NomJournalScreen)
+                            && findButton(minecraft.screen, "Disconnect") != null,
+                    "Vanilla pause entry point must expose its real Disconnect control");
             expectedDisconnected = true;
+            advance(2);
             activate(minecraft.screen, "Disconnect");
             facts.addProperty("disconnectControl", "Disconnect");
             CHECKS.put("nativeDisconnectControl", true);
-            advance(2);
         } else if (step == 2 && elapsed(500)) {
             if (minecraft.level != null || minecraft.player != null || minecraft.getConnection() != null) return;
             if (minecraft.getOverlay() != null || latest().has("player")) return;
             require(!initialConnection.isConnected(), "Native Disconnect must close the old TCP connection");
-            require(screenName(minecraft).equals("JoinMultiplayerScreen") || screenName(minecraft).equals("TitleScreen"),
-                    "Disconnect must return to the ordinary multiplayer or title screen");
+            String returnedMenu = findButton(minecraft.screen, "Direct Connection") != null ? "multiplayer"
+                    : findButton(minecraft.screen, "Multiplayer") != null ? "title" : "unknown";
+            require(!returnedMenu.equals("unknown"), "Disconnect must return to normal multiplayer or title controls");
             cacheClearedWhileDisconnected = true;
             facts.addProperty("worldOpened", false);
             facts.addProperty("networkConnected", false);
             facts.addProperty("oldConnectionClosed", true);
             facts.addProperty("productionSnapshotCleared", true);
             facts.addProperty("returnedScreen", screenName(minecraft));
+            facts.addProperty("returnedMenu", returnedMenu);
             ConnectedRuntimeProof.checkpoint("recipient-disconnected-native");
             completeWithCapture(minecraft);
         }
@@ -568,20 +579,20 @@ public final class ConnectedClient {
         if (step == 0) {
             require(expectedDisconnected && cacheClearedWhileDisconnected && minecraft.level == null,
                     "Rejoin needs a completed native departure and cleared production snapshot");
-            if (screenName(minecraft).equals("TitleScreen")) {
-                activate(minecraft.screen, "Multiplayer");
+            if (findButton(minecraft.screen, "Multiplayer") != null) {
                 advance(1);
+                activate(minecraft.screen, "Multiplayer");
             } else {
-                require(screenName(minecraft).equals("JoinMultiplayerScreen"), "Native multiplayer screen required");
-                activate(minecraft.screen, "Direct Connection");
+                require(findButton(minecraft.screen, "Direct Connection") != null, "Native multiplayer controls required");
                 advance(2);
+                activate(minecraft.screen, "Direct Connection");
             }
         } else if (step == 1 && elapsed(500)) {
-            require(screenName(minecraft).equals("JoinMultiplayerScreen"), "Multiplayer control must open server selection");
-            activate(minecraft.screen, "Direct Connection");
+            require(findButton(minecraft.screen, "Direct Connection") != null, "Multiplayer control must open server selection");
             advance(2);
+            activate(minecraft.screen, "Direct Connection");
         } else if (step == 2 && elapsed(500)) {
-            require(screenName(minecraft).equals("DirectJoinServerScreen"), "Actual Direct Connection screen required");
+            require(findButton(minecraft.screen, "Join Server") != null, "Actual Direct Connection controls required");
             EditBox address = minecraft.screen.children().stream().filter(EditBox.class::isInstance)
                     .map(EditBox.class::cast).findFirst().orElseThrow();
             focus(minecraft.screen, address);
@@ -591,11 +602,12 @@ public final class ConnectedClient {
             for (char c : "127.0.0.1:25565".toCharArray())
                 require(minecraft.screen.charTyped(c, 0), "Native address field rejected fixture endpoint input");
             require(address.getValue().equals("127.0.0.1:25565"), "Only the existing runner-loopback server may be joined");
+            facts.addProperty("directJoinScreen", screenName(minecraft));
+            advance(3);
             activate(minecraft.screen, "Join Server");
             facts.addProperty("joinControl", "Join Server");
             facts.addProperty("addressEnteredThroughNativeField", true);
             CHECKS.put("nativeJoinServerControl", true);
-            advance(3);
         } else if (step == 3) {
             if (minecraft.level == null || minecraft.player == null || minecraft.getConnection() == null
                     || minecraft.getOverlay() != null || minecraft.screen != null || player(minecraft, OTHER) == null) return;
@@ -618,8 +630,8 @@ public final class ConnectedClient {
             facts.addProperty("freshServerSnapshot", true);
             facts.addProperty("visiblePlayers", 2);
             ConnectedRuntimeProof.checkpoint("recipient-rejoined-same-identity");
-            pressJournal();
             advance(4);
+            pressJournal();
         } else if (step == 4 && minecraft.screen instanceof NomJournalScreen && settled(minecraft.screen)) {
             addSnapshotFacts();
             require(findButton(minecraft.screen, "Accept food: OFF") != null,
@@ -651,7 +663,7 @@ public final class ConnectedClient {
     }
 
     private static String screenName(Minecraft minecraft) {
-        return minecraft.screen == null ? "world" : minecraft.screen.getClass().getSimpleName();
+        return minecraft.screen == null ? "world" : minecraft.screen.getClass().getName();
     }
 
     private static Connection actualClientConnection(Minecraft minecraft) throws Exception {
@@ -1017,6 +1029,17 @@ public final class ConnectedClient {
             result.addProperty("action", command == null ? "startup" : text(command, "action", "unknown"));
             result.addProperty("step", step);
             result.addProperty("reason", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+            if (REJOIN_BETA6) {
+                result.addProperty("observedScreen", screenName(minecraft));
+                result.addProperty("worldOpened", minecraft.level != null);
+                result.addProperty("networkConnected", minecraft.getConnection() != null);
+                JsonArray controls = new JsonArray();
+                for (String label : List.of("Disconnect", "Back to Game", "Multiplayer", "Direct Connection",
+                        "Join Server", "Cancel", "Accept food: ON", "Accept food: OFF"))
+                    if (findButton(minecraft.screen, label) != null) controls.add(label);
+                result.add("observedNativeControls", controls);
+                if (facts != null) result.add("partialFacts", facts.deepCopy());
+            }
             atomic(ROOT.resolve("failure-" + ROLE + ".json"), result);
             writeResult(false);
         } catch (IOException ignored) { /* Process failure still makes the hosted check fail. */ }

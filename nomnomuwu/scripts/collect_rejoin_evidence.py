@@ -58,10 +58,13 @@ def main():
         manifest['retained_evidence']['preserved_file_count'] = len(record['prior_files'])
         check(len(record['prior_files']) == 256, 'Complete prior 256-file evidence required')
         check(record['reconciliation']['status'] == 'exact-beta6-recipient-rejoin-gap-confirmed', 'Reconciliation missing')
-        attempt = record.get('prior_attempt', {})
-        if attempt:
-            manifest['prior_attempt'] = {k: v for k, v in attempt.items() if k != 'files'}
-            manifest['prior_attempt']['preserved_file_count'] = len(attempt['files'])
+        for attempt_key in ('prior_attempt', 'menu_observation_attempt'):
+            attempt = record.get(attempt_key, {})
+            if not attempt:
+                issues.append('Original failed attempt missing: ' + attempt_key)
+                continue
+            manifest[attempt_key] = {k: v for k, v in attempt.items() if k != 'files'}
+            manifest[attempt_key]['preserved_file_count'] = len(attempt['files'])
             for name, digest in attempt['files'].items():
                 source = DEST / attempt['directory'] / name
                 check(source.is_file() and identity(source)['sha256'] == digest, 'First rejoin attempt changed: ' + name)
@@ -152,7 +155,8 @@ def main():
             check(facts.get('disconnectControl') == 'Disconnect' and facts.get('oldConnectionClosed') is True
                   and facts.get('pauseMenuEntryPoint') == 'Minecraft.pauseGame(false)'
                   and facts.get('productionSnapshotCleared') is True
-                  and facts.get('returnedScreen') in ('JoinMultiplayerScreen', 'TitleScreen'),
+                  and facts.get('returnedMenu') in ('multiplayer', 'title') and facts.get('returnedScreen')
+                  and facts.get('pauseScreenAfterEntry') and facts.get('pauseScreenBeforeDisconnect'),
                   'Normal native departure and cache clearing not established')
         elif i == 3:
             check(facts.get('joinControl') == 'Join Server' and facts.get('addressEnteredThroughNativeField') is True
@@ -213,6 +217,8 @@ def main():
               f'[Complete original beta.6 opt-out bundle]({PRIOR}/index.md), run {REUSE_RUN}, all 256 files retained byte-for-byte without rerunning.',
               'First reconnect attempt 46994845321 stopped before departure because its hosted Escape callback did not open PauseScreen. Original incomplete results and its original OFF capture remain under rejoin-menu-entry-failure/.',
               'The shared prior-beta6-optout subtree is stored once at ../prior-beta6-optout relative to that failed-attempt folder. This continuation changes only pause-menu entry in the fixture, not production or connection handling.',
+              'Second attempt 46995799063 also stopped at the fixture screen-name assertion before any departure. Its 12 original files are retained in rejoin-menu-observation-failure/; shared prior subtrees remain alongside it.',
+              'The continuation identifies the real native controls, records actual runtime screen names, and guards the input driver against render re-entry. Same-identity, new-TCP, cleared-cache and fresh OFF-book gates remain unchanged.',
               'Nested meal, cookbook, narration, headless and failed-attempt originals keep their source run/JAR identities and scope. No headless result is represented by a screenshot.', '',
               '## Scope limits', '']
     lines += ['- ' + gap for gap in manifest['gaps']]
