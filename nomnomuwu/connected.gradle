@@ -1,7 +1,10 @@
 // The beta.6 meal check reuses the exact hosted archive; other historical modes build.
 // The separate connected companion never enters the production artifact.
 def connectedShareBeta6 = System.getenv('NOM_SHARE_BETA6') == 'true'
-def connectedProductionFile = connectedShareBeta6
+def connectedOptOutBeta6 = System.getenv('NOM_OPTOUT_BETA6') == 'true'
+def connectedExactBeta6 = connectedShareBeta6 || connectedOptOutBeta6
+if (connectedShareBeta6 && connectedOptOutBeta6) throw new GradleException('Select one narrow beta.6 scenario.')
+def connectedProductionFile = connectedExactBeta6
         ? providers.provider { layout.projectDirectory.file('build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar') }
         : tasks.named('jar', Jar).flatMap { it.archiveFile }
 def connectedRoot = file('run-connected/shared')
@@ -27,12 +30,12 @@ def connectedFixtureJar = tasks.register('connectedFixtureJar', Jar) {
             'Implementation-Version': '0.1.0-beta.4' }
 }
 tasks.named('processConnectedResources', ProcessResources) {
-    inputs.property('shareBeta6', connectedShareBeta6)
-    if (connectedShareBeta6) filesMatching('META-INF/neoforge.mods.toml') {
+    inputs.property('exactBeta6', connectedExactBeta6)
+    if (connectedExactBeta6) filesMatching('META-INF/neoforge.mods.toml') {
         filter { line -> line.replace('versionRange="[0.1.0-beta.4]"', 'versionRange="[0.1.0-beta.6]"') }
     }
 }
-if (connectedShareBeta6) {
+if (connectedExactBeta6) {
     if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('GITHUB_REPOSITORY') != 'WeepingAngeIs/NomNomUwU') {
         throw new GradleException('Exact beta.6 meal verification is hosted-only in the authorized repository.')
     }
@@ -75,6 +78,7 @@ def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
         jvmArgument '-XX:ActiveProcessorCount=2'
         systemProperty 'nomnomuwu.connected', 'true'
         systemProperty 'nomnomuwu.shareBeta6', connectedShareBeta6.toString()
+        systemProperty 'nomnomuwu.optOutBeta6', connectedOptOutBeta6.toString()
         systemProperty 'nomnomuwu.connectedRoot', connectedRoot.absolutePath
         systemProperty 'nomnomuwu.connectedRole', role
         systemProperties.put('nomnomuwu.expectedJar', connectedProductionFile.map { it.asFile.absolutePath })

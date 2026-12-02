@@ -1,6 +1,41 @@
 # NomNomUwU verification and screenshot evidence
 
-## Current exact beta.6 meal-share follow-up
+## Current exact beta.6 recipient opt-out boundary
+
+The successful two-client bread share and both journals passed in run
+46986693785, commit 5d52e537415e9a7380c118562579cff15792ccb5. Cookbook margins
+and navigation also passed. Reuse the complete 224-file evidence bundle;
+do not repeat these cases. Reconciliation found opt-out followed by a rejected
+meal only on older beta.3/beta.4 digests, so exact beta.6 still needs this boundary.
+
+Use `[recipient-optout-beta6]` only on the existing authorized isolated branch,
+standard free hosted runner, and existing disposable two-client fixture.
+Reuse the exact production archive without rebuilding or changing it:
+`NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar`, 131154 bytes, SHA-256
+`de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879`.
+Production commit a204225a735dfd34856cd4ecf87abc679a27674a / build run 46939868842.
+Keep Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21.0.13.1+2-LTS and approved
+pins. Compile only the separate companion; preserve the production task guard.
+
+Fresh non-op players start with hunger 5, saturation 0 and no discoveries,
+hearts or awards. Giver holds two ordinary bread, recipient none. Recipient
+uses J/Tab/Enter and the actual Accept food control to turn receiving OFF.
+Then giver makes exactly one naturally targeted ordinary right-click feeding
+attempt. Require the actual production opt-out refusal message. Both players'
+inventory, hunger/saturation, journal progress, heart state, co-op counters,
+XP and meal advancement criteria must remain unchanged. Read received client
+advancement progress and reward notifications; never manufacture snapshots.
+Both Tried pages stay empty at 0/3, with the recipient still OFF on reopening.
+Keep seven original captures plus all prior evidence in `NomNomUwU-evidence`.
+
+No normal-meal rerun, second rejection mode, migration, gameplay/rule change,
+EMI substitute, new dependency, local build/launch, TEST/live/PC use, paid
+runner, install, exposure, merge or release. Work solo; check current head and
+active jobs before uploading. Stop if the existing-branch upload is denied.
+Historical scopes below are completed evidence, not instructions to rerun.
+
+
+## Completed exact beta.6 meal-share follow-up
 
 Cookbook margins/navigation are complete in green run 46946982722, harness
 62af701d6513f8a4cca56e5956fe860ae2863c96. Do not repeat them. Its complete
@@ -8,8 +43,8 @@ Cookbook margins/navigation are complete in green run 46946982722, harness
 
 Reconciliation found the prior two-client meal proof in run 46835293160 used
 beta.4, SHA a74cb2f9e732e62ba6842b7b157c1f8de0bad2832b495012dee500a75bb2eca3.
-The exact beta.6 digest has one-client cookbook evidence, so it still needs
-one focused two-client shared-meal check. Keep all prior evidence with its
+That exact-build gap was closed in green run 46986693785 with six original
+captures and completed packaged proofs from the server and both clients. Keep all prior evidence with its
 original identities; bytecode equivalence is not exact-build runtime proof.
 
 Use `[meal-share-beta6]` only on the existing authorized branch and standard

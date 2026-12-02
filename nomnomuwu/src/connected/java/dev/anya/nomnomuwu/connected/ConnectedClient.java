@@ -16,6 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -34,6 +36,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderNameTagEvent;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
 
@@ -45,6 +48,11 @@ import org.lwjgl.glfw.GLFW;
 @EventBusSubscriber(modid = "nomnomuwu_connected", value = Dist.CLIENT)
 public final class ConnectedClient {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
+    private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
+    private static final boolean EXACT_BETA6 = SHARE_BETA6 || OPTOUT_BETA6;
+    private static final String OPTOUT_MESSAGE = "This player has turned receiving meals off.";
+    private static int denialMessages;
+    private static int rewardMessages;
     private static final String ROLE = System.getProperty("nomnomuwu.connectedRole", "");
     private static final boolean ENABLED = ROLE.equals("a") || ROLE.equals("b");
     private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot", "."));
@@ -72,6 +80,16 @@ public final class ConnectedClient {
     private static boolean captureStarted;
 
     private ConnectedClient() {}
+
+    /** Observe actual server feedback; retain only public fixture counters, never arbitrary chat. */
+    @SubscribeEvent
+    public static void receivedMessage(ClientChatReceivedEvent event) {
+        if (!ENABLED || !OPTOUT_BETA6 || finished) return;
+        String message = event.getMessage().getString();
+        if (message.equals(OPTOUT_MESSAGE)) denialMessages++;
+        if (message.startsWith("NomNomUwU: ") && (message.contains("food milestone")
+                || message.contains("Meals fed") || message.contains("Meals shared"))) rewardMessages++;
+    }
 
     @SubscribeEvent
     public static void nameTag(RenderNameTagEvent event) {
@@ -190,12 +208,18 @@ public final class ConnectedClient {
             facts.addProperty("useClicksIssued", clicks);
             advance(3);
         } else if (step == 3 && elapsed(400)) {
+            if (OPTOUT_BETA6) {
+                if (denialMessages == 0) return; // Wait for the actual server response within the existing command deadline.
+                require(denialMessages == 1 && rewardMessages == 0,
+                        "Native use must receive exactly one production opt-out refusal and no reward message");
+                facts.addProperty("denialFeedback", OPTOUT_MESSAGE);
+            }
             completeWithCapture(minecraft);
         }
     }
 
     private static void mealState(Minecraft minecraft) throws Exception {
-        require(SHARE_BETA6, "Meal observation requires the narrow exact-beta6 mode");
+        require(EXACT_BETA6, "Meal observation requires a narrow exact-beta6 mode");
         if (step == 0) {
             if (!closeAllScreens(minecraft)) return;
             setKey(minecraft.options.keyShift, false);
@@ -475,7 +499,7 @@ public final class ConnectedClient {
     }
 
     private static void finish(Minecraft minecraft) throws Exception {
-        if (SHARE_BETA6 && !closeAllScreens(minecraft)) return;
+        if (EXACT_BETA6 && !closeAllScreens(minecraft)) return;
         ConnectedRuntimeProof.checkpoint("complete");
         facts.addProperty("completed", true);
         acknowledge(minecraft);
@@ -606,6 +630,32 @@ public final class ConnectedClient {
             book.addProperty("snapshotMatchesReceived", true);
             facts.add("actualBook", book);
         }
+        if (OPTOUT_BETA6) {
+            Screen screen = Minecraft.getInstance().screen;
+            require(screen instanceof NomJournalScreen, "Actual journal required for opt-out snapshot");
+            JsonObject rendered = ((JsonObject) instanceField(screen, "snapshot")).deepCopy();
+            require(rendered.getAsJsonObject("player").equals(snapshot.getAsJsonObject("player")),
+                    "Opt-out book must use the latest received production snapshot");
+            snapshot = rendered;
+            JsonArray tried = new JsonArray();
+            for (var value : snapshot.getAsJsonArray("foods")) {
+                JsonObject food = value.getAsJsonObject();
+                if (food.get("tried").getAsBoolean()) tried.add(food.get("id").getAsString());
+            }
+            int tab = (int) instanceField(screen, "tab");
+            List<?> rows = (List<?>) instanceField(screen, "rows");
+            require((tab == 0 || tab == 3) && rows.isEmpty() && tried.isEmpty(),
+                    "Rejected meal must leave the Tried and Together book progress empty");
+            String label = "Accept food: " + (snapshot.getAsJsonObject("player").get("allowFeeding").getAsBoolean() ? "ON" : "OFF");
+            require(findButton(screen, label) != null, "Rendered receiving control must match the acknowledged preference");
+            JsonObject book = new JsonObject();
+            book.addProperty("tab", tab);
+            book.addProperty("rowCount", rows.size());
+            book.add("triedFoodIds", tried);
+            book.addProperty("acceptFoodLabel", label);
+            book.addProperty("snapshotMatchesReceived", true);
+            facts.add("actualBook", book);
+        }
         if (!snapshot.has("player")) return;
         JsonObject source = snapshot.getAsJsonObject("player");
         JsonObject safe = new JsonObject();
@@ -647,7 +697,7 @@ public final class ConnectedClient {
     }
 
     private static void completeWithCapture(Minecraft minecraft) throws Exception {
-        if (SHARE_BETA6 && !captureStarted) {
+        if (EXACT_BETA6 && !captureStarted) {
             JsonObject local = new JsonObject();
             local.addProperty("hunger", minecraft.player.getFoodData().getFoodLevel());
             local.addProperty("saturation", minecraft.player.getFoodData().getSaturationLevel());
@@ -659,6 +709,7 @@ public final class ConnectedClient {
             }
             local.addProperty("breadItems", bread);
             facts.add("localMealState", local);
+            if (OPTOUT_BETA6) facts.add("rewardState", optOutRewardState(minecraft));
         }
         String filename = text(command, "capture", "");
         if (filename.isEmpty()) { acknowledge(minecraft); return; }
@@ -719,7 +770,8 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-visual-fix-v2");
+        result.addProperty("suite", OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
+                : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-visual-fix-v2");
         result.addProperty("role", ROLE);
         result.addProperty("passed", passed);
         result.addProperty("status", passed ? "passed" : finished ? "failed" : "running");
@@ -733,6 +785,31 @@ public final class ConnectedClient {
         result.add("commands", COMMANDS.deepCopy());
         result.add("captureDetails", CAPTURES.deepCopy());
         atomic(ROOT.resolve("client-" + ROLE + "-result.json"), result);
+    }
+
+    /** Read-only view of normal client advancement packets and local player state. */
+    private static JsonObject optOutRewardState(Minecraft minecraft) throws Exception {
+        Map<?, ?> progress = (Map<?, ?>) instanceField(minecraft.getConnection().getAdvancements(), "progress");
+        JsonArray completed = new JsonArray();
+        for (var entry : progress.entrySet()) {
+            require(entry.getKey() instanceof AdvancementHolder && entry.getValue() instanceof AdvancementProgress,
+                    "Unexpected client advancement progress shape");
+            AdvancementHolder holder = (AdvancementHolder) entry.getKey();
+            AdvancementProgress value = (AdvancementProgress) entry.getValue();
+            if (!holder.id().getNamespace().equals("nomnomuwu")) continue;
+            for (String criterion : value.getCompletedCriteria()) completed.add(holder.id() + ":" + criterion);
+        }
+        require(completed.isEmpty() && rewardMessages == 0 && !minecraft.player.isUsingItem(),
+                "Refused meal must produce no client advancement, reward notification or fallback eating");
+        JsonObject result = new JsonObject();
+        result.add("completedNomAdvancements", completed);
+        result.addProperty("rewardMessages", rewardMessages);
+        result.addProperty("denialMessages", denialMessages);
+        result.addProperty("usingItem", minecraft.player.isUsingItem());
+        result.addProperty("experienceLevel", minecraft.player.experienceLevel);
+        result.addProperty("experienceTotal", minecraft.player.totalExperience);
+        result.addProperty("experienceProgress", minecraft.player.experienceProgress);
+        return result;
     }
 
     private static void atomic(Path destination, JsonObject value) throws IOException {

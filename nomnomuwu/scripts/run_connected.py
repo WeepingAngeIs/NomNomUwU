@@ -16,6 +16,8 @@ SHARED = RUN / "shared"
 PROCESSES = []
 LOGS = []
 SHARE_BETA6 = os.environ.get("NOM_SHARE_BETA6") == "true"
+OPTOUT_BETA6 = os.environ.get("NOM_OPTOUT_BETA6") == "true"
+EXACT_BETA6 = SHARE_BETA6 or OPTOUT_BETA6
 
 
 def clean_env(display=None):
@@ -110,16 +112,21 @@ def main():
     if (not identity or identity.get("repository") != "WeepingAngeIs/NomNomUwU"
             or identity.get("commit") != os.environ.get("GITHUB_SHA")
             or identity.get("run_id") != os.environ.get("GITHUB_RUN_ID")
-            or identity.get("rebuilt") is not (not SHARE_BETA6)):
+            or identity.get("rebuilt") is not (not EXACT_BETA6)):
         raise RuntimeError("CANDIDATE_BUILD_PROVENANCE_MISMATCH")
     expected = identity["production_jar"]
-    version = "0.1.0-beta.6" if SHARE_BETA6 else "0.1.0-beta.4"
+    version = "0.1.0-beta.6" if EXACT_BETA6 else "0.1.0-beta.4"
     if expected["file"] != f"NomNomUwU-1.21.1-neoforge-{version}.jar":
         raise RuntimeError("CANDIDATE_NAME_MISMATCH")
-    if SHARE_BETA6:
+    if SHARE_BETA6 and OPTOUT_BETA6:
+        raise RuntimeError("SELECT_ONE_NARROW_BETA6_SCENARIO")
+    if OPTOUT_BETA6:
+        from optout_inputs import verify
+        verify()
+    elif SHARE_BETA6:
         from meal_share_inputs import verify
         verify()
-    jar = ROOT / ("build/connected-inputs" if SHARE_BETA6 else "build/libs") / expected["file"]
+    jar = ROOT / ("build/connected-inputs" if EXACT_BETA6 else "build/libs") / expected["file"]
     sha = expected["sha256"]
     if jar.stat().st_size != expected["bytes"] or hashlib.sha256(jar.read_bytes()).hexdigest() != sha:
         raise RuntimeError("CANDIDATE_INPUT_JAR_MISMATCH")
@@ -146,7 +153,7 @@ def main():
             "guiScale:2\npauseOnLostFocus:false\nonboardAccessibility:false\ntutorialStep:none\n"
             "narrator:0\nfullscreen:false\nsoundCategory_master:0.0\nskipMultiplayerWarning:true\n")
     outcome = {"status": "failed", "process_scope": "one dedicated server and two independent graphical client JVMs",
-               "network_scope": "runner loopback only", "production_rebuilt": not SHARE_BETA6,
+               "network_scope": "runner loopback only", "production_rebuilt": not EXACT_BETA6,
                "tested_jar_sha256": sha, "emi_installed": False, "started_roles": []}
     try:
         server = start("server", ["bash", launches["server"]], clean_env())

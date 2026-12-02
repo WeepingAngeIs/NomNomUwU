@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -39,7 +40,14 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  */
 public final class ConnectedServer {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
-    private static final String SUITE = SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-beta4-visual-fix-v1";
+    private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
+    private static final boolean EXACT_BETA6 = SHARE_BETA6 || OPTOUT_BETA6;
+    private static final String SUITE = OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
+            : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-beta4-visual-fix-v1";
+    private static final List<String> MEAL_AWARDS = List.of("feed_1", "feed_10", "feed_50", "share_1", "share_10", "share_25");
+    private static JsonObject optOutBaselineA;
+    private static JsonObject optOutBaselineB;
+    private static boolean optOutConfirmed;
     private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot"));
     private static final JsonArray RESULTS = new JsonArray();
     private static final List<Step> STEPS = new ArrayList<>();
@@ -208,10 +216,19 @@ public final class ConnectedServer {
         command("tp NomFixtureA 0.5 81 0.5 -90 0");
         command("tp NomFixtureB 2.5 81 0.5 90 0");
         hunger(5, 5);
-        hold(SHARE_BETA6 ? Items.BREAD : Items.APPLE, SHARE_BETA6 ? 2 : 4);
+        hold(EXACT_BETA6 ? Items.BREAD : Items.APPLE, EXACT_BETA6 ? 2 : 4);
+        if (OPTOUT_BETA6) {
+            require(NomData.get(server).settings().feedingEnabled, "Ordinary feeding must be enabled by the unchanged defaults");
+            require(record(a).earnedAwards.isEmpty() && record(b).earnedAwards.isEmpty()
+                    && record(a).earnedMilestones.isEmpty() && record(b).earnedMilestones.isEmpty(),
+                    "Opt-out fixture must begin without meal rewards");
+            optOutBaselineA = publicState(a);
+            optOutBaselineB = publicState(b);
+        }
     }
 
     private static void buildSteps() {
+        if (OPTOUT_BETA6) { buildOptOutSteps(); return; }
         if (SHARE_BETA6) { buildShareSteps(); return; }
         step("nearby-hunger-visible", () -> {}, "a", capture("01-nearby-hunger.png", false), () -> {
             require(a.distanceToSqr(b) < 9, "Players must be nearby");
@@ -386,6 +403,105 @@ public final class ConnectedServer {
         result.addProperty("target", target);
         result.addProperty("expectedValue", value);
         result.addProperty("expectHunger", visible);
+        return result;
+    }
+
+    /** One rejected ordinary feed; the exact-build positive meal is retained, never repeated. */
+    private static void buildOptOutSteps() {
+        step("giver-baseline-journal", () -> {}, "a", action("open_journal", "01-giver-baseline-journal.png"), () -> {
+            assertOptOutState(); clientOptOutSnapshot(a, 0); clientOptOutState(a);
+        });
+        step("recipient-baseline-journal", () -> {}, "b", action("open_journal", "02-recipient-baseline-journal.png"), () -> {
+            assertOptOutState(); clientOptOutSnapshot(b, 0); clientOptOutState(b);
+        });
+        JsonObject off = action("toggle_feeding", "03-recipient-native-opt-out.png");
+        off.addProperty("allow", false);
+        step("recipient-native-opt-out", () -> {}, "b", off, () -> {
+            require(!NomProgress.allowFeeding(b) && NomProgress.allowFeeding(a), "Only recipient must opt out through the native book");
+            optOutConfirmed = true;
+            require(!pendingAck.getAsJsonObject("facts").get("serverAcknowledgedAllowFeeding").getAsBoolean(),
+                    "Native opt-out needs the received server acknowledgement");
+            assertOptOutState(); clientOptOutSnapshot(b, 3); clientOptOutState(b);
+        });
+        step("opt-out-rejects-one-meal", () -> {
+            require(optOutConfirmed && !a.isUsingItem() && !b.isUsingItem() && a.isAlive() && b.isAlive()
+                    && !a.isSpectator() && !b.isSpectator() && !b.isCreative()
+                    && a.hasLineOfSight(b) && a.distanceToSqr(b) <= Math.pow(NomData.get(server).settings().feedRange, 2)
+                    && b.getFoodData().needsFood() && a.getMainHandItem().is(Items.BREAD),
+                    "Opt-out must be the only failing ordinary-meal eligibility condition");
+        }, "a", interact(false, 1, "04-giver-opt-out-refusal.png"), () -> {
+            JsonObject facts = pendingAck.getAsJsonObject("facts");
+            require(networkInteractions == 1 && networkInteractions - interactionsBefore == 1
+                    && facts.get("actualNaturalRaycast").getAsBoolean() && !facts.get("sneakState").getAsBoolean()
+                    && facts.get("useClicksIssued").getAsInt() == 1
+                    && facts.get("denialFeedback").getAsString().equals("This player has turned receiving meals off."),
+                    "One natural right-click must receive the specific production opt-out refusal");
+            assertOptOutState(); clientOptOutState(a);
+        }, 2);
+        step("recipient-fullness-unchanged", () -> {}, "b", action("meal_state", "05-recipient-fullness-unchanged.png"), () -> {
+            assertOptOutState(); clientOptOutState(b);
+        });
+        step("giver-journal-unchanged", () -> {}, "a", action("open_journal", "06-giver-journal-unchanged.png"), () -> {
+            assertOptOutState(); clientOptOutSnapshot(a, 0); clientOptOutState(a);
+        });
+        step("recipient-journal-unchanged", () -> {}, "b", action("open_journal", "07-recipient-journal-unchanged.png"), () -> {
+            assertOptOutState(); clientOptOutSnapshot(b, 0); clientOptOutState(b);
+        });
+    }
+
+    private static void assertOptOutState() {
+        state(a, 5, 0, 0); state(b, 5, 0, 0); carry(0); shares(0); count(2);
+        JsonObject expectedB = optOutBaselineB.deepCopy();
+        expectedB.addProperty("receiving_meals", !optOutConfirmed);
+        require(publicState(a).equals(optOutBaselineA) && publicState(b).equals(expectedB),
+                "Refused meal must preserve all recorded fullness, inventory, discovery and reward state");
+        require(networkInteractions <= 1 && !a.isUsingItem() && !b.isUsingItem(),
+                "No extra interaction or fallback self-eating is allowed");
+    }
+
+    private static void clientOptOutState(ServerPlayer player) {
+        clientMealState(player, 5, 0, player == a ? 2 : 0);
+        JsonObject reward = pendingAck.getAsJsonObject("facts").getAsJsonObject("rewardState");
+        require(reward != null && reward.getAsJsonArray("completedNomAdvancements").isEmpty()
+                && reward.get("rewardMessages").getAsInt() == 0 && !reward.get("usingItem").getAsBoolean()
+                && reward.get("denialMessages").getAsInt() == (player == a ? networkInteractions : 0)
+                && reward.get("experienceLevel").getAsInt() == player.experienceLevel
+                && reward.get("experienceTotal").getAsInt() == player.totalExperience,
+                "Client must retain its nutrition and reward state and observe only the expected refusal");
+        near(reward.get("experienceProgress").getAsDouble(), player.experienceProgress, "Client XP progress");
+    }
+
+    private static void clientOptOutSnapshot(ServerPlayer player, int tab) {
+        clientSnapshot(player);
+        JsonObject facts = pendingAck.getAsJsonObject("facts");
+        JsonObject snapshot = facts.getAsJsonObject("serverSnapshot");
+        require(snapshot.get("triedCount").getAsInt() == 0 && snapshot.get("progressCount").getAsInt() == 0
+                && snapshot.get("nextMilestone").getAsInt() == 3 && snapshot.get("foodsToNext").getAsInt() == 3
+                && snapshot.get("feeds").getAsInt() == 0 && snapshot.get("sharedMeals").getAsInt() == 0
+                && snapshot.get("halfNutritionRemainder").getAsInt() == 0,
+                "Refused meal cannot change the actual book progress snapshot");
+        JsonObject book = facts.getAsJsonObject("actualBook");
+        require(book.get("tab").getAsInt() == tab && book.get("rowCount").getAsInt() == 0
+                && book.getAsJsonArray("triedFoodIds").isEmpty() && book.get("snapshotMatchesReceived").getAsBoolean()
+                && book.get("acceptFoodLabel").getAsString().equals("Accept food: " + (NomProgress.allowFeeding(player) ? "ON" : "OFF")),
+                "Actual book must show unchanged progress and the authoritative receiving preference");
+    }
+
+    private static JsonArray mealAdvancements(ServerPlayer player) {
+        JsonArray result = new JsonArray();
+        for (String id : MEAL_AWARDS) {
+            var holder = server.getAdvancements().get(ResourceLocation.fromNamespaceAndPath("nomnomuwu", id));
+            require(holder != null, "Expected production meal advancement missing");
+            var progress = player.getAdvancements().getOrStartProgress(holder);
+            JsonArray criteria = new JsonArray();
+            progress.getCompletedCriteria().forEach(criteria::add);
+            require(criteria.isEmpty() && !progress.isDone(), "Rejected meal must never award a meal advancement");
+            JsonObject entry = new JsonObject();
+            entry.addProperty("id", "nomnomuwu:" + id);
+            entry.add("completedCriteria", criteria);
+            entry.addProperty("done", progress.isDone());
+            result.add(entry);
+        }
         return result;
     }
 
@@ -638,6 +754,10 @@ public final class ConnectedServer {
     }
 
     private static void assertFinalState() {
+        if (OPTOUT_BETA6) {
+            require(optOutConfirmed && networkInteractions == 1, "Opt-out and one refused meal must complete");
+            assertOptOutState(); return;
+        }
         if (SHARE_BETA6) { assertSharedBread(); return; }
         state(a, 5, 3, 1); state(b, 5, 3, 1);
         shares(5);
@@ -656,7 +776,7 @@ public final class ConnectedServer {
         result.addProperty("meals_shared", record(player).foodsShared);
         result.addProperty("meals_fed", record(player).foodsFed);
         result.addProperty("half_nutrition_remainder", record(player).halfNutritionRemainder);
-        if (SHARE_BETA6) {
+        if (EXACT_BETA6) {
             JsonArray tried = new JsonArray();
             record(player).discoveredFoods.stream().sorted().forEach(tried::add);
             result.add("tried_food_ids", tried);
@@ -665,6 +785,17 @@ public final class ConnectedServer {
             result.addProperty("granted_hearts", record(player).grantedHearts);
             result.addProperty("shares_received", record(player).sharesReceived);
             result.addProperty("feedings_received", record(player).feedingsReceived);
+        }
+        if (OPTOUT_BETA6) {
+            JsonArray awards = new JsonArray(), milestones = new JsonArray();
+            record(player).earnedAwards.stream().sorted().forEach(awards::add);
+            record(player).earnedMilestones.stream().sorted().forEach(milestones::add);
+            result.add("earned_awards", awards);
+            result.add("earned_milestones", milestones);
+            result.add("meal_advancements", mealAdvancements(player));
+            result.addProperty("experience_level", player.experienceLevel);
+            result.addProperty("experience_total", player.totalExperience);
+            result.addProperty("experience_progress", player.experienceProgress);
         }
         return result;
     }
