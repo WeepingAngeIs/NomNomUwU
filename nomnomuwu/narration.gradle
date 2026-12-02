@@ -51,6 +51,7 @@ def verifyNarrationRuntime = tasks.register('verifyNarrationRuntime') {
         systemProperty 'nomnomuwu.narrationInterruption', System.getenv('NOM_NARRATION_INTERRUPT') ?: 'false'
         systemProperty 'nomnomuwu.narrationCloseFix', narrationCloseFix.toString()
         systemProperty 'nomnomuwu.worldView', worldView.toString()
+        systemProperty 'nomnomuwu.worldViewProbe', System.getenv('NOM_WORLD_PROBE') ?: 'false'
         systemProperty 'nomnomuwu.narrationRoot', narrationRoot.absolutePath
         systemProperty 'nomnomuwu.narrationRole', role
         systemProperty 'nomnomuwu.expectedJar', narrationProduction.asFile.absolutePath

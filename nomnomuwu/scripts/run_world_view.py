@@ -12,10 +12,10 @@ ROOT, RUN, SHARED = base.ROOT, base.RUN, base.SHARED
 require, read, write = base.require, base.read, base.write
 
 
-def prepare():
+def prepare(verify_candidate=verify):
     require(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_REPOSITORY') == REPO
             and os.environ.get('NOM_WORLD_VIEW') == 'true', 'AUTHORIZED_HOSTED_WORLD_VIEW_REQUIRED')
-    verify()
+    verify_candidate()
     require(not (RUN / 'server/narration-fixture-world').exists()
             and not (SHARED / 'supervisor-result.json').exists(), 'FRESH_DISPOSABLE_WORLD_VIEW_REQUIRED')
     for path in (SHARED, RUN / 'server', RUN / 'client', RUN / 'runtime'):

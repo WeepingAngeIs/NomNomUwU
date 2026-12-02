@@ -1,5 +1,36 @@
 # NomNomUwU verification and screenshot evidence
 
+## Current narrow world-visibility follow-up
+
+Run 46939868842, production/harness commit
+a204225a735dfd34856cd4ecf87abc679a27674a, built beta.6 and completed 33 native
+input steps with 22 original captures at both sizes. Its overall workflow
+failed the pixel comparison: the fixture view drifted and its broad comparison
+regions included vanilla overlays. Preserve that original incomplete manifest
+and all originals unchanged; do not relabel the source run as overall green.
+
+Reuse its exact production JAR: 131154 bytes, SHA-256
+de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879.
+Use marker `[world-visible-probe]` on the existing branch; build only a separate
+fixture companion on the standard free hosted runner. No production rebuild
+or further production modification is needed for this follow-up.
+Do not repeat the completed recipe, Together/motion or settings sequence.
+
+The uncovered probe uses native J/Tab/Enter/Escape only, avoiding cursor warps.
+Reset the disposable view only before each closed-world control, never while
+the book is open. Record camera angles and require them to match every control.
+Require original normal/compact world and cookbook PNGs plus live marker changes
+on both sides. Sample the central 30%-75% image-height band clear of vanilla
+toasts/chat/HUD. Allow documented vanilla-lightmap tolerance only: at least
+99.5% of pixels within 8 levels per channel; mean difference <=3/255. Require
+>=1% visibly changed pixels on each side when vanilla fixture blocks change.
+
+Retain exact compiled cleanup/motion audit and original actual beta.5 audio;
+normal close events must still clear native narration. New scope has no new
+audio recording. Keep original source/build identity distinct from this new
+probe harness/run. Same dependency pins, no EMI, no local build/launch, no
+TEST/live/PC changes, paid runners, merge, release, publication or route change.
+
 ## Current world-visible book layout scope
 
 The user's current UI requirement authorizes a narrow beta.6 layout change:

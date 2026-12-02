@@ -96,6 +96,10 @@ public final class NarrationServer {
                     int state = sceneCommand.get("state").getAsInt();
                     require(state == 0 || state == 1, "INVALID_DISPOSABLE_SCENE_STATE");
                     scene(state); sceneCommandId = sceneCommand.get("id").getAsInt();
+                    // Probe setup only, requested while the client is in the world.
+                    // Live marker changes behind an open book never reposition the camera.
+                    if (sceneCommand.has("resetView") && sceneCommand.get("resetView").getAsBoolean())
+                        player.teleportTo(server.overworld(), 0.5, 81, 0.5, 0, 0);
                     JsonObject ack = new JsonObject();
                     ack.addProperty("id", sceneCommandId); ack.addProperty("state", state);
                     ack.addProperty("serverGameTime", server.overworld().getGameTime());

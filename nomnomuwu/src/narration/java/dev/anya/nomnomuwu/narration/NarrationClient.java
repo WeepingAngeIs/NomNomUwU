@@ -35,6 +35,7 @@ import static dev.anya.nomnomuwu.narration.NarrationFiles.*;
 public final class NarrationClient {
     private static final boolean INTERRUPTION = Boolean.getBoolean("nomnomuwu.narrationInterruption");
     private static final boolean WORLD_VIEW = Boolean.getBoolean("nomnomuwu.worldView");
+    private static final boolean WORLD_PROBE = Boolean.getBoolean("nomnomuwu.worldViewProbe");
     private static final long START = System.nanoTime();
     private static final JsonArray UTTERANCES = new JsonArray(), CAPTURES = new JsonArray(), COMMANDS = new JsonArray();
     private static final JsonArray NATIVE_EVENTS = new JsonArray();
@@ -87,7 +88,7 @@ public final class NarrationClient {
                 command = next; facts = new JsonObject(); step = 0;
                 commandStarted = stepStarted = System.nanoTime(); captureStarted = false;
                 segment = command.get("action").getAsString();
-                require(segment.matches(WORLD_VIEW ? "eat|ui-size|ui-open|ui-click|ui-key|ui-scroll|ui-live|ui-close|finish"
+                require(segment.matches(WORLD_VIEW ? "eat|ui-size|ui-open|ui-click|ui-activate|ui-key|ui-scroll|ui-live|ui-close|finish"
                         : INTERRUPTION ? "eat|open-cookbook|close-escape|reopen|close-done|finish"
                         : "eat|journal|cookbook|recipe|controls|finish"), "UNKNOWN_NARRATION_ACTION");
             }
@@ -176,6 +177,10 @@ public final class NarrationClient {
                 String label = command.get("label").getAsString();
                 click(mc, button(mc.screen, label));
                 facts.addProperty("clickedLabel", label);
+            } else if (segment.equals("ui-activate")) {
+                String label = command.get("label").getAsString();
+                activate(mc, label);
+                facts.addProperty("keyboardActivatedLabel", label);
             } else if (segment.equals("ui-key")) {
                 int key = switch (command.get("key").getAsString()) {
                     case "Escape" -> GLFW.GLFW_KEY_ESCAPE;
@@ -217,6 +222,9 @@ public final class NarrationClient {
                 int state = command.get("state").getAsInt();
                 if (!mc.level.getBlockState(new BlockPos(8, 83, 8)).is(state == 0 ? Blocks.EMERALD_BLOCK : Blocks.REDSTONE_BLOCK)
                         || !mc.level.getBlockState(new BlockPos(-8, 83, 8)).is(state == 0 ? Blocks.EMERALD_BLOCK : Blocks.REDSTONE_BLOCK)) return;
+                if (command.has("levelView") && command.get("levelView").getAsBoolean()
+                        && (Math.abs(mc.player.getXRot()) > .01
+                            || Math.abs(net.minecraft.util.Mth.wrapDegrees(mc.player.getYRot())) > .01)) return;
             }
             boolean animatedCapture = segment.equals("ui-scroll") && !NomClient.reducedMotion();
             if (!animatedCapture && !elapsed(segment.equals("ui-size") || segment.equals("ui-live") ? 1800 : 450)) return;
@@ -254,6 +262,10 @@ public final class NarrationClient {
             facts.addProperty("networkConnected", mc.getConnection() != null);
             facts.addProperty("syntheticSnapshot", false);
             facts.addProperty("gameTime", mc.level.getGameTime());
+            if (WORLD_PROBE) {
+                facts.addProperty("cameraYaw", net.minecraft.util.Mth.wrapDegrees(mc.player.getYRot()));
+                facts.addProperty("cameraPitch", mc.player.getXRot());
+            }
             facts.addProperty("sceneState", mc.level.getBlockState(new BlockPos(8, 83, 8)).is(Blocks.EMERALD_BLOCK) ? 0 : 1);
             facts.addProperty("guiWidth", mc.getWindow().getGuiScaledWidth());
             facts.addProperty("guiHeight", mc.getWindow().getGuiScaledHeight());
@@ -527,7 +539,8 @@ public final class NarrationClient {
     }
 
     private static void finish(Minecraft mc) throws Exception {
-        require(WORLD_VIEW ? CAPTURES.size() >= 18 : CAPTURES.size() == 4, "REQUIRED_ORIGINAL_CAPTURES_MISSING");
+        require(WORLD_PROBE ? CAPTURES.size() == 8 : WORLD_VIEW ? CAPTURES.size() >= 18 : CAPTURES.size() == 4,
+                "REQUIRED_ORIGINAL_CAPTURES_MISSING");
         JsonObject result = new JsonObject(); result.addProperty("status", "passed");
         result.addProperty("nativeNarratorActive", mc.getNarrator().isActive());
         result.addProperty("realConnectedClients", 1); result.addProperty("normalKeyboardEvents", observedKeys);
@@ -535,10 +548,12 @@ public final class NarrationClient {
         result.addProperty("nativeClearCallsMadeByFixture", 0);
         result.addProperty("interruptionMode", INTERRUPTION);
         result.addProperty("worldViewMode", WORLD_VIEW);
+        result.addProperty("worldProbeMode", WORLD_PROBE);
         if (WORLD_VIEW) {
             result.addProperty("nativeMouseClicks", observedClicks);
             result.addProperty("nativeScrollEvents", observedScrolls);
-            require(observedClicks >= 15 && observedScrolls >= 4, "REQUIRED_NATIVE_WORLD_VIEW_INPUTS_MISSING");
+            require(WORLD_PROBE ? observedKeys >= 8 && observedClicks == 0
+                    : observedClicks >= 15 && observedScrolls >= 4, "REQUIRED_NATIVE_WORLD_VIEW_INPUTS_MISSING");
         }
         result.addProperty("twoClientRegressionRerun", false);
         result.add("commands", COMMANDS.deepCopy()); result.add("captures", CAPTURES.deepCopy());

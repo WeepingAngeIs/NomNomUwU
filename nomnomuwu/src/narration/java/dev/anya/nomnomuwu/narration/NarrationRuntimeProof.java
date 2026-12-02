@@ -42,7 +42,8 @@ public final class NarrationRuntimeProof {
     private static long productionBytes;
     private static final boolean CLOSE_FIX = Boolean.getBoolean("nomnomuwu.narrationCloseFix");
     private static final boolean WORLD_VIEW = Boolean.getBoolean("nomnomuwu.worldView");
-    private static final boolean BUILT_CANDIDATE = CLOSE_FIX || WORLD_VIEW;
+    private static final boolean WORLD_PROBE = Boolean.getBoolean("nomnomuwu.worldViewProbe");
+    private static final boolean BUILT_CANDIDATE = CLOSE_FIX || (WORLD_VIEW && !WORLD_PROBE);
     private static final String VERSION = WORLD_VIEW ? "0.1.0-beta.6" : CLOSE_FIX ? "0.1.0-beta.5" : "0.1.0-beta.4";
     private static final String PRODUCTION_FILE = "NomNomUwU-1.21.1-neoforge-" + VERSION + ".jar";
     private static final String FIXTURE_FILE = "NomNomUwU-narration-fixtures-0.1.0-beta.4.jar";
@@ -148,7 +149,15 @@ public final class NarrationRuntimeProof {
                 && expectedJar.get("version").getAsString().equals(VERSION), "CANDIDATE_ARCHIVE_NAME_MISMATCH");
         productionSha = expectedJar.get("sha256").getAsString();
         productionBytes = expectedJar.get("bytes").getAsLong();
-        if (BUILT_CANDIDATE) {
+        if (WORLD_PROBE) {
+            require(productionSha.equals("de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879")
+                    && productionBytes == 131154
+                    && expected.get("only_world_view_and_version_changed").getAsBoolean()
+                    && expected.getAsJsonObject("production_source").get("commit").getAsString()
+                        .equals("a204225a735dfd34856cd4ecf87abc679a27674a")
+                    && expected.getAsJsonObject("production_source").get("run_id").getAsString().equals("46939868842"),
+                    "EXACT_REUSED_BETA6_SOURCE_MISMATCH");
+        } else if (BUILT_CANDIDATE) {
             require(productionSha.matches("[0-9a-f]{64}") && productionBytes > 0 && productionBytes < 2_000_000
                     && expected.get(WORLD_VIEW ? "only_world_view_and_version_changed" : "only_book_close_and_version_changed").getAsBoolean()
                     && expected.getAsJsonObject("production_source").get("commit").getAsString().equals(harnessCommit)
@@ -199,8 +208,9 @@ public final class NarrationRuntimeProof {
         origin.add("code_sources", origins);
         JsonObject productionSource = new JsonObject();
         productionSource.addProperty("repository", REPOSITORY);
-        productionSource.addProperty("commit", BUILT_CANDIDATE ? harnessCommit : "1580f7e2c94e42e3b39373f05bcdbb8ae94f117d");
-        productionSource.addProperty("run_id", BUILT_CANDIDATE ? run : "46835293160");
+        productionSource.addProperty("commit", WORLD_PROBE ? "a204225a735dfd34856cd4ecf87abc679a27674a"
+                : BUILT_CANDIDATE ? harnessCommit : "1580f7e2c94e42e3b39373f05bcdbb8ae94f117d");
+        productionSource.addProperty("run_id", WORLD_PROBE ? "46939868842" : BUILT_CANDIDATE ? run : "46835293160");
         productionSource.addProperty("reused_without_rebuild", !BUILT_CANDIDATE);
         JsonObject harnessSource = new JsonObject();
         harnessSource.addProperty("repository", REPOSITORY);
