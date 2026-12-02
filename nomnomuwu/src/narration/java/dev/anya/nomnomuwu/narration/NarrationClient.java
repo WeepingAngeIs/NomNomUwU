@@ -86,10 +86,19 @@ public final class NarrationClient {
                     require(mc.screen != null && mc.screen.getClass().getSimpleName().equals("NomRecipeScreen"),
                             "RECIPE_EXPECTED_BEFORE_CONTROLS");
                     key(mc, GLFW.GLFW_KEY_ESCAPE);
-                    activate(mc, "Together");
-                    focus(mc, button(mc.screen, "Accept food: ON"));
+                    // Returning reinitializes the book; footer labels arrive during render.
+                    advance(10);
+                    return;
                 }
                 // Leave the pointer on the title, so keyboard focus determines narration.
+                GLFW.glfwSetCursorPos(mc.getWindow().getWindow(), 40, 40);
+                advance(1);
+            } else if (step == 10 && elapsed(250)) {
+                require(mc.screen instanceof NomJournalScreen, "JOURNAL_EXPECTED_AFTER_RECIPE");
+                activate(mc, "Together");
+                advance(11);
+            } else if (step == 11 && elapsed(250)) {
+                focus(mc, button(mc.screen, "Accept food: ON"));
                 GLFW.glfwSetCursorPos(mc.getWindow().getWindow(), 40, 40);
                 advance(1);
             } else if (step == 1 && elapsed(800)) {
@@ -130,8 +139,9 @@ public final class NarrationClient {
             KeyMapping.set(mc.options.keyUse.getKey(), true);
             KeyMapping.click(mc.options.keyUse.getKey()); advance(1);
         } else if (step == 1 && read("food-ready.json") != null) {
+            // The server's file acknowledgement can precede its inventory packet.
+            if (!mc.player.getMainHandItem().isEmpty()) return;
             KeyMapping.set(mc.options.keyUse.getKey(), false);
-            require(mc.player.getMainHandItem().isEmpty(), "ORDINARY_MEAL_NOT_CONSUMED");
             NarrationRuntimeProof.checkpoint("ordinary-bread-discovered");
             facts.addProperty("ordinaryUseKey", true); acknowledge();
         }

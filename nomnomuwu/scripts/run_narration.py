@@ -127,12 +127,20 @@ def command(number, action):
 
 def segment(number, action):
     path = AUDIO / (action + '.wav'); recording = recorder(action)
-    time.sleep(1)
-    before = wav_pcm(path); silence_rms, _ = amplitudes(before)
-    require(len(before) >= 24000 and silence_rms < 0.0002, 'PRE_NARRATION_AUDIO_NOT_SILENT')
-    requested = time.time(); command(number, action)
-    started = time.monotonic(); last_active = started; offset = len(before); heard = False; active_chunks = 0
     try:
+        # parec/libsndfile may not flush its first PCM block within one second.
+        # Wait for measured pre-roll, keeping missing audio distinct from noise.
+        pre_roll_deadline = time.monotonic() + 15
+        while True:
+            healthy(); require(recording.poll() is None, 'AUDIO_RECORDER_EXITED_EARLY')
+            before = wav_pcm(path)
+            if len(before) >= 24000: break
+            require(time.monotonic() < pre_roll_deadline, 'AUDIO_RECORDER_PREROLL_TIMEOUT')
+            time.sleep(0.1)
+        silence_rms, _ = amplitudes(before)
+        require(silence_rms < 0.0002, 'PRE_NARRATION_AUDIO_NOT_SILENT')
+        requested = time.time(); command(number, action)
+        started = time.monotonic(); last_active = started; offset = len(before); heard = False; active_chunks = 0
         while time.monotonic() - started < 100:
             healthy(); require(recording.poll() is None, 'AUDIO_RECORDER_EXITED_EARLY')
             pcm = wav_pcm(path); new = pcm[offset:]; offset = len(pcm)
