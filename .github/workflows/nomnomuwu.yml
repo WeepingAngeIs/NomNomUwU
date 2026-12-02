@@ -185,7 +185,7 @@ jobs:
           NOM_JAR_AUDIT_OUTCOME: ${{ steps.jar_audit.outcome }}
         run: python3 nomnomuwu/scripts/collect_connected_evidence.py
       - name: Upload exact tested visual-fix candidate
-        if: ${{ steps.fingerprint.outcome == 'success' }}
+        if: ${{ always() && steps.fingerprint.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: NomNomUwU-test-jar

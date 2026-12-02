@@ -51,7 +51,8 @@ def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
         gameDirectory = file("run-connected/${role}")
         taskBefore verifyConnectedRuntime
         jvmArgument '-Xms256M'
-        jvmArgument(role == 'server' ? '-Xmx1536M' : '-Xmx2048M')
+        jvmArgument(role == 'server' ? '-Xmx1024M' : '-Xmx1536M')
+        jvmArgument '-XX:ActiveProcessorCount=2'
         systemProperty 'nomnomuwu.connected', 'true'
         systemProperty 'nomnomuwu.connectedRoot', connectedRoot.absolutePath
         systemProperty 'nomnomuwu.connectedRole', role

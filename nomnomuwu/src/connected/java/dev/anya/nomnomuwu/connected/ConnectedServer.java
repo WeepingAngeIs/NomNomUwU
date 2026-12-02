@@ -117,6 +117,12 @@ public final class ConnectedServer {
             if (!prepared) {
                 a = server.getPlayerList().getPlayerByName("NomFixtureA");
                 b = server.getPlayerList().getPlayerByName("NomFixtureB");
+                if (a != null && !(a instanceof FakePlayer) && !Files.exists(ROOT.resolve("joined-a.json"))) {
+                    JsonObject joined = new JsonObject();
+                    joined.addProperty("role", "a");
+                    joined.addProperty("connected", true);
+                    write(ROOT.resolve("joined-a.json"), joined);
+                }
                 if (a == null || b == null) return;
                 assertConnections();
                 if (!playersPlaced) {

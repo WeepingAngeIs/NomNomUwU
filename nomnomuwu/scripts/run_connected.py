@@ -21,7 +21,7 @@ def clean_env(display=None):
     keys = ("PATH", "JAVA_HOME", "NOMNOM_JAVA_HOME", "HOME", "LANG", "LC_ALL", "TZ",
             "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_REPOSITORY")
     result = {key: os.environ[key] for key in keys if key in os.environ}
-    result.update(LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null")
+    result.update(LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null", LP_NUM_THREADS="2", MESA_GLTHREAD="false")
     if display:
         result["DISPLAY"] = display
     return result
@@ -72,7 +72,9 @@ def selected_diagnostics():
             continue
         lines = []
         for line in source.read_text(errors="replace").splitlines():
-            if not (re.search(r"(?:[\w.$]+(?:Exception|Error):|NOMNOMUWU_CONNECTED_.*FAIL)", line)
+            if not (re.search(r"(?:[\w.$]+(?:Exception|Error):|NOMNOMUWU_CONNECTED_.*FAIL|LLVM ERROR|SIGSEGV|SIGABRT|"
+                              r"fatal error|Out of memory|Native memory allocation|pthread_create|std::bad_alloc|"
+                              r"Aborted|GLFW error|GLXBad|X Error|double free|corrupted size)", line, re.I)
                     or "at dev.anya.nomnomuwu.connected." in line):
                 continue
             if any(value in line.lower() for value in ("token", "secret", "authorization", "session", "password")):
@@ -84,6 +86,19 @@ def selected_diagnostics():
             if len(lines) == 40:
                 break
         excerpts[role] = lines
+    fatal = []
+    for source in sorted(set(ROOT.glob("hs_err_pid*.log")) | set(RUN.rglob("hs_err_pid*.log"))):
+        for line in source.read_text(errors="replace").splitlines()[:80]:
+            if not re.search(r"^#.*(?:fatal error|SIG[A-Z]+|JRE version|Java VM|Problematic frame|Native memory|^#\s+[CVv]\s)", line):
+                continue
+            if any(value in line.lower() for value in ("token", "secret", "authorization", "password", "command line")):
+                continue
+            line = re.sub(r"(?:/[A-Za-z0-9_.,@+%:=~-]+){2,}", "<runner-path>", line)
+            fatal.append(line[:500])
+            if len(fatal) >= 20:
+                break
+    if fatal:
+        excerpts["native_fatal_headers"] = fatal[:20]
     write_json(SHARED / "selected-diagnostics.json", excerpts)
 
 
@@ -144,9 +159,20 @@ def main():
         for role, display in (("a", ":91"), ("b", ":92")):
             start("xvfb-" + role, ["Xvfb", display, "-screen", "0", "1280x800x24", "-nolisten", "tcp"], clean_env())
         time.sleep(2)
-        for role, display in (("a", ":91"), ("b", ":92")):
-            start(role, ["bash", launches[role]], clean_env(display))
-            outcome["started_roles"].append(role)
+        first = start("a", ["bash", launches["a"]], clean_env(":91"))
+        outcome["started_roles"].append("a")
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if first.poll() is not None:
+                raise RuntimeError("CLIENT_A_STARTUP_EXIT")
+            if read_json(SHARED / "joined-a.json"):
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("CLIENT_A_JOIN_TIMEOUT")
+        start("b", ["bash", launches["b"]], clean_env(":92"))
+        outcome["started_roles"].append("b")
+        outcome["startup_policy"] = "First client joins before second client starts; bounded CPU and Mesa workers"
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline:
             server_result = read_json(SHARED / "server-result.json")
