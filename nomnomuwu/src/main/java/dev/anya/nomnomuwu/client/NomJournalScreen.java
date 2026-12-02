@@ -159,8 +159,9 @@ public final class NomJournalScreen extends Screen {
                 Component.literal("Done"), button -> onClose()));
         if (UiJson.flag(snapshot, "canConfigure", false)) {
             int settingsX = x + motionWidth + doneWidth + 8;
-            addRenderableWidget(BookButton.of(settingsX, y + 22, x + available - settingsX, 18,
-                    Component.literal("Server settings"), button -> NomClient.open("settings"))
+            int settingsWidth = x + available - settingsX;
+            addRenderableWidget(BookButton.of(settingsX, y + 22, settingsWidth, 18,
+                    Component.literal(settingsWidth < 94 ? "Settings" : "Server settings"), button -> NomClient.open("settings"))
                     .tone(BookButton.Tone.PLUM).narration(Component.literal("Operator-only server settings")));
         }
     }

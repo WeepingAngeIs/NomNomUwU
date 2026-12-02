@@ -1,6 +1,7 @@
 // Reuse the exact approved beta.4 production artifact. Only this companion builds.
 def narrationCloseFix = System.getenv('NOM_NARRATION_CLOSE_FIX') == 'true'
-def narrationVersion = narrationCloseFix ? '0.1.0-beta.5' : '0.1.0-beta.4'
+def worldView = System.getenv('NOM_WORLD_VIEW') == 'true'
+def narrationVersion = worldView ? '0.1.0-beta.6' : narrationCloseFix ? '0.1.0-beta.5' : '0.1.0-beta.4'
 def narrationProduction = layout.projectDirectory.file("build/narration-inputs/NomNomUwU-1.21.1-neoforge-${narrationVersion}.jar")
 def narrationRoot = file('run-narration/shared')
 sourceSets {
@@ -29,7 +30,7 @@ def verifyNarrationRuntime = tasks.register('verifyNarrationRuntime') {
     doLast {
         def candidate = narrationProduction.asFile.canonicalFile
         def runtimeFiles = sourceSets.narrationRuntime.runtimeClasspath.files.collect { it.canonicalFile }.toSet()
-        if (!candidate.isFile() || (!narrationCloseFix && candidate.length() != 131039) || runtimeFiles.any { it.isDirectory() }
+        if (!candidate.isFile() || (!narrationCloseFix && !worldView && candidate.length() != 131039) || runtimeFiles.any { it.isDirectory() }
                 || !runtimeFiles.contains(candidate)
                 || !runtimeFiles.contains(narrationFixture.get().archiveFile.get().asFile.canonicalFile)) {
             throw new GradleException('Narration requires the exact external production JAR and packaged fixture only.')
@@ -49,6 +50,7 @@ def verifyNarrationRuntime = tasks.register('verifyNarrationRuntime') {
         systemProperty 'nomnomuwu.narration', 'true'
         systemProperty 'nomnomuwu.narrationInterruption', System.getenv('NOM_NARRATION_INTERRUPT') ?: 'false'
         systemProperty 'nomnomuwu.narrationCloseFix', narrationCloseFix.toString()
+        systemProperty 'nomnomuwu.worldView', worldView.toString()
         systemProperty 'nomnomuwu.narrationRoot', narrationRoot.absolutePath
         systemProperty 'nomnomuwu.narrationRole', role
         systemProperty 'nomnomuwu.expectedJar', narrationProduction.asFile.absolutePath

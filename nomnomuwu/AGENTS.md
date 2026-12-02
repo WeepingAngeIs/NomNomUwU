@@ -1,6 +1,28 @@
 # NomNomUwU verification and screenshot evidence
 
-## Current confirmed book-close narration fix
+## Current world-visible book layout scope
+
+The user's current UI requirement authorizes a narrow beta.6 layout change:
+center the readable illustrated book, leave live world visible on both sides,
+and remove the full-screen tint. Pages may remain opaque. Keep the existing
+original artwork, 180 ms page turn, reduced-motion preference, gameplay and
+beta.5 narration-removal cleanup. No actual Cupid reference is available;
+follow the stated storybook direction without claiming a verified match.
+
+Work solo on the existing branch with marker `[world-visible-book]`. Use only
+the existing standard free Ubuntu 24.04 hosted connected disposable fixture.
+Reuse complete green run `46934276289`, commit
+`392a4ea0537f8fa8bda535397ce134e0f6083f7e`, including all nested earlier evidence.
+Do not rerun those batches. Verify beta.6 packaged runtime at normal and compact
+sizes, with native J, mouse clicks, keyboard, wheel navigation and original PNGs.
+Compare outside-book pixels with unoccluded world controls; change vanilla
+fixture blocks while the book is open to demonstrate live world on both sides.
+Audit every JAR entry against beta.5, allowing only BookUi, NomJournalScreen
+and version metadata changes. Independently compare compiled `removed()` and
+page-turn code to preserve cleanup and motion behavior. No exact approved EMI
+binary is established; keep it absent. Stop at a denied branch upload.
+
+## Completed beta.5 book-close narration fix
 
 The requested close/interruption check in run `46933614365`, commit
 `53c1b5ab5aac816d42dc1ebb4dbd0de9d17b85ac`, demonstrated that beta.4 kept

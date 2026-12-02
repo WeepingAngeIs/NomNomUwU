@@ -19,9 +19,11 @@ import static dev.anya.nomnomuwu.narration.NarrationFiles.*;
 
 /** A fresh connected world supplies one ordinary meal; discovery is never seeded. */
 public final class NarrationServer {
+    private static final boolean WORLD_VIEW = Boolean.getBoolean("nomnomuwu.worldView");
     private static MinecraftServer server;
     private static ServerPlayer player;
     private static boolean prepared, discovered, finished;
+    private static int sceneCommandId;
     private static final long START = System.nanoTime();
     public static void started(ServerStartedEvent event) {
         server = event.getServer();
@@ -35,6 +37,18 @@ public final class NarrationServer {
             for (int x = -5; x <= 5; x++) for (int z = -5; z <= 5; z++) {
                 server.overworld().setBlockAndUpdate(new BlockPos(x, 80, z), Blocks.SMOOTH_STONE.defaultBlockState());
                 for (int y = 81; y <= 85; y++) server.overworld().setBlockAndUpdate(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState());
+            }
+            if (WORLD_VIEW) {
+                for (int x = -14; x <= 14; x++) for (int z = -6; z <= 14; z++)
+                    server.overworld().setBlockAndUpdate(new BlockPos(x, 80, z),
+                            ((x + z) % 3 == 0 ? Blocks.MOSS_BLOCK : Blocks.STONE_BRICKS).defaultBlockState());
+                for (int side : new int[] {-1, 1}) {
+                    for (int x : new int[] {4, 12}) for (int y = 81; y <= 86; y++)
+                        server.overworld().setBlockAndUpdate(new BlockPos(side * x, y, 8), Blocks.OAK_LOG.defaultBlockState());
+                    for (int x = 4; x <= 12; x++)
+                        server.overworld().setBlockAndUpdate(new BlockPos(side * x, 86, 8), Blocks.OAK_LEAVES.defaultBlockState());
+                }
+                scene(0);
             }
             JsonObject ready = new JsonObject(); ready.addProperty("ready", true); write("server-ready.json", ready);
         } catch (Throwable failure) { finished = true; fail("server", failure); }
@@ -60,6 +74,7 @@ public final class NarrationServer {
                 player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD));
                 player.getFoodData().setFoodLevel(8); player.getFoodData().setSaturation(0);
                 player.containerMenu.broadcastChanges();
+                if (WORLD_VIEW) server.getPlayerList().op(player.getGameProfile());
                 NarrationRuntimeProof.checkpoint("real-client-connected");
                 JsonObject ready = new JsonObject(); ready.addProperty("ready", true);
                 ready.addProperty("initial_discoveries", 0); ready.addProperty("setup_food", "minecraft:bread");
@@ -75,6 +90,19 @@ public final class NarrationServer {
                 food.addProperty("progress_seeded", false); write("food-ready.json", food);
                 NarrationRuntimeProof.checkpoint("ordinary-bread-discovered"); discovered = true;
             }
+            if (WORLD_VIEW) {
+                JsonObject sceneCommand = read("scene-command.json");
+                if (sceneCommand != null && sceneCommand.get("id").getAsInt() > sceneCommandId) {
+                    int state = sceneCommand.get("state").getAsInt();
+                    require(state == 0 || state == 1, "INVALID_DISPOSABLE_SCENE_STATE");
+                    scene(state); sceneCommandId = sceneCommand.get("id").getAsInt();
+                    JsonObject ack = new JsonObject();
+                    ack.addProperty("id", sceneCommandId); ack.addProperty("state", state);
+                    ack.addProperty("serverGameTime", server.overworld().getGameTime());
+                    ack.addProperty("vanillaFixtureBlocksOnly", true);
+                    write("scene-ack.json", ack);
+                }
+            }
             JsonObject client = read("client-result.json");
             if (client != null && "passed".equals(client.get("status").getAsString())) {
                 NarrationRuntimeProof.checkpoint("complete");
@@ -84,6 +112,11 @@ public final class NarrationServer {
                 result.addProperty("two_client_regression_rerun", false); write("server-result.json", result); finished = true;
             }
         } catch (Throwable failure) { finished = true; fail("server", failure); }
+    }
+    private static void scene(int state) {
+        for (int side : new int[] {-1, 1}) for (int x = 5; x <= 11; x++) for (int y = 81; y <= 85; y++)
+            server.overworld().setBlockAndUpdate(new BlockPos(side * x, y, 8),
+                    (state == 0 ? Blocks.EMERALD_BLOCK : Blocks.REDSTONE_BLOCK).defaultBlockState());
     }
     private static Connection connection(ServerPlayer player) throws Exception {
         for (Class<?> type = player.connection.getClass(); type != null; type = type.getSuperclass())

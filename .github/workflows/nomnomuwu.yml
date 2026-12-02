@@ -10,7 +10,7 @@ on:
         required: true
         default: build
         type: choice
-        options: [build, connected-visual-fix, narration-smoke, narration-interruption, narration-close-fix]
+        options: [build, connected-visual-fix, narration-smoke, narration-interruption, narration-close-fix, world-visible-book]
 permissions:
   contents: read
 concurrency:
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-test:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-visual-fix]') && !contains(github.event.head_commit.message, '[narration-smoke]') && !contains(github.event.head_commit.message, '[narration-interruption]') && !contains(github.event.head_commit.message, '[narration-close-fix]')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-visual-fix]') && !contains(github.event.head_commit.message, '[narration-smoke]') && !contains(github.event.head_commit.message, '[narration-interruption]') && !contains(github.event.head_commit.message, '[narration-close-fix]') && !contains(github.event.head_commit.message, '[world-visible-book]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -450,5 +450,99 @@ jobs:
         with:
           name: NomNomUwU-evidence
           path: nomnomuwu/build/interruption-evidence/
+          if-no-files-found: error
+          retention-days: 30
+  world-visible-book:
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[world-visible-book]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'world-visible-book') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NOM_WORLD_VIEW: 'true'
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preserve complete beta.5 narration and nested passing evidence
+        id: inputs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 nomnomuwu/scripts/world_view_inputs.py fetch
+      - name: Supply native flite and isolated audio support on the free runner
+        id: audio_setup
+        # Ubuntu 24.04 official packages; no private pack assets or external speech service.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libflite1=2.2-6build3 flite1-dev=2.2-6build3 libasound2-plugins=1.2.7.1-1ubuntu5 pulseaudio=1:16.1+dfsg1-2ubuntu10.1 pulseaudio-utils=1:16.1+dfsg1-2ubuntu10.1 xvfb libgl1-mesa-dri
+      - name: Pin matching Java 21.0.13.1 runtime
+        # Versioned official archive and published SHA-256:
+        # https://github.com/corretto/corretto-21/releases/tag/21.0.13.1.2
+        run: |
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+            --output "$RUNNER_TEMP/nomnom-corretto.tar.gz" \
+            'https://corretto.aws/downloads/resources/21.0.13.1.2/amazon-corretto-21.0.13.1.2-linux-x64.tar.gz'
+          echo "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948  $RUNNER_TEMP/nomnom-corretto.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/nomnom-jdk"
+          tar -xzf "$RUNNER_TEMP/nomnom-corretto.tar.gz" -C "$RUNNER_TEMP/nomnom-jdk" --strip-components=1
+          echo "NOMNOM_JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/nomnom-jdk/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/nomnom-jdk/bin/java" -version
+          "$RUNNER_TEMP/nomnom-jdk/bin/javac" -version
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: false
+      - name: Build narrow beta.6 world-visible book candidate
+        id: candidate_build
+        run: gradle :nomnomuwu:jar :nomnomuwu:sourcesJar --stacktrace
+      - name: Fingerprint candidate and reject unrelated production changes
+        id: fingerprint
+        run: python3 nomnomuwu/scripts/world_view_inputs.py fingerprint
+      - name: Compile separate connected UI companion and prepare packaged launches
+        id: fixtures
+        run: gradle :nomnomuwu:prepareNarrationLaunches --stacktrace
+      - name: Exercise centered books and live world margins with native input at two sizes
+        id: world_view
+        run: python3 nomnomuwu/scripts/run_world_view.py
+      - name: Compare original world margins and live block changes
+        id: pixels
+        run: python3 nomnomuwu/scripts/verify_world_view_pixels.py
+      - name: Verify the tested beta.6 production bytes remained unchanged
+        id: jar_audit
+        run: python3 nomnomuwu/scripts/world_view_inputs.py verify
+      - name: Consolidate original world-visible screenshots and complete prior evidence
+        id: evidence
+        if: always()
+        env:
+          NOM_INPUTS_OUTCOME: ${{ steps.inputs.outcome }}
+          NOM_CANDIDATE_BUILD_OUTCOME: ${{ steps.candidate_build.outcome }}
+          NOM_FINGERPRINT_OUTCOME: ${{ steps.fingerprint.outcome }}
+          NOM_AUDIO_SETUP_OUTCOME: ${{ steps.audio_setup.outcome }}
+          NOM_FIXTURES_OUTCOME: ${{ steps.fixtures.outcome }}
+          NOM_WORLD_VIEW_OUTCOME: ${{ steps.world_view.outcome }}
+          NOM_PIXELS_OUTCOME: ${{ steps.pixels.outcome }}
+          NOM_JAR_AUDIT_OUTCOME: ${{ steps.jar_audit.outcome }}
+        run: python3 nomnomuwu/scripts/collect_world_view_evidence.py
+      - name: Attach the exact tested beta.6 candidate and archive audit
+        if: ${{ always() && steps.fingerprint.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: NomNomUwU-test-jar
+          path: |
+            nomnomuwu/build/narration-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar
+            nomnomuwu/build/narration-inputs/input-provenance.json
+            nomnomuwu/build/narration-inputs/world-view-audit.json
+            nomnomuwu/build/libs/provenance.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload consolidated original world-visible book evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NomNomUwU-evidence
+          path: nomnomuwu/build/world-view-evidence/
           if-no-files-found: error
           retention-days: 30

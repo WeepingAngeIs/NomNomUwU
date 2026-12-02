@@ -18,10 +18,13 @@ public final class BookUi {
     private BookUi() {}
 
     public static Frame frame(int screenWidth, int screenHeight) {
-        int width = Math.max(240, Math.min(680, screenWidth - 16));
+        // Leave real world on both sides. Compact windows retain full-size text
+        // and a 272-pixel reading surface instead of scaling the font down.
+        int width = Math.max(240, Math.min(screenWidth - 32,
+                Math.max(272, Math.min(640, screenWidth * 4 / 5))));
         int height = Math.max(200, Math.min(420, screenHeight - 16));
         return new Frame((screenWidth - width) / 2, (screenHeight - height) / 2,
-                width, height, screenWidth >= 440 && screenHeight >= 280);
+                width, height, width >= 384 && height >= 264);
     }
 
     public record Rect(int x, int y, int width, int height) {
@@ -48,7 +51,7 @@ public final class BookUi {
 
     public static void drawBook(GuiGraphics graphics, Frame frame) {
         int x = frame.x, y = frame.y, right = frame.right(), bottom = frame.bottom();
-        graphics.fill(0, 0, x * 2 + frame.width + 1, y * 2 + frame.height + 1, 0xC9141220);
+        // Opaque paper and a local shadow only; never tint or blur the world.
         graphics.fill(x + 4, y + 5, right + 4, bottom + 5, 0x6608060D);
         graphics.fill(x + 2, y, right - 2, bottom, 0xFF352637);
         graphics.fill(x, y + 2, right, bottom - 2, 0xFF352637);
@@ -233,3 +236,4 @@ public final class BookUi {
         }
     }
 }
+

@@ -1,3 +1,43 @@
+# Current world-visible book verification
+
+The authorized beta.6 scope removes the shared full-screen tint and centers a
+readable illustrated book with exposed live world on both sides. Opaque pages,
+original illustrations, native controls, 180 ms turns, reduced motion and the
+beta.5 narration removal hook are preserved. No actual Cupid reference is
+available; this is the requested storybook direction, not a verified replica.
+
+Use marker `[world-visible-book]` and the existing standard free Ubuntu 24.04
+GitHub-hosted workflow. Build only there. Verify the exact packaged candidate
+on Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21.0.13.1+2-LTS with a separate
+companion. A real graphical client connects to a fresh loopback-only dedicated
+server and normally eats Bread to reveal its entry. No synthetic snapshot or
+seeded food/heart progress is allowed.
+
+Normal: 1280×720 at scale 2 (640×360 GUI). Compact: 960×720 at scale 3 (320×240
+GUI). Native J, mouse callbacks, scroll and keys exercise journal, cookbook,
+revealed recipe, Together, reduced motion, settings pagination and closing.
+Retain original screenshots and compare both exposed side regions with
+closed-book world controls. Change only vanilla fixture blocks while the book
+remains open and require visible changes on both sides plus continuing world
+ticks. Check full button labels, nonoverlap and wrapped Together text bounds.
+
+Audit all production entries against exact beta.5, allowing only BookUi,
+NomJournalScreen and version metadata differences. Compare compiled removed()
+and BookUi.Turn behavior independently. Observe normal native narration clear
+calls on closing at both sizes; do not directly clear/mute speech in the fixture.
+The earlier actual-audio batch is preserved with its own provenance, not rerun
+or relabeled as beta.6 audio testing.
+
+Consolidate in `NomNomUwU-evidence`: new originals/proofs/results plus the entire
+unchanged bundle from run 46934276289, commit
+392a4ea0537f8fa8bda535397ce134e0f6083f7e. Its nested earlier narration, two-client,
+headless and synthetic-demo evidence retain their exact original scope. No
+EMI without an exact already-approved binary, no TEST/live/PC changes, no local
+build/launch, no paid runners, publication, merge or release. Work solo and stop
+at a denied branch upload.
+
+---
+
 # Screenshot and test evidence
 
 ## Current confirmed book-close narration fix
