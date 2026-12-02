@@ -1,5 +1,45 @@
 # NomNomUwU verification and screenshot evidence
 
+## Current exact beta.6 meal-share follow-up
+
+Cookbook margins/navigation are complete in green run 46946982722, harness
+62af701d6513f8a4cca56e5956fe860ae2863c96. Do not repeat them. Its complete
+207-file bundle is retained byte-for-byte under `prior-beta6-cookbook/`.
+
+Reconciliation found the prior two-client meal proof in run 46835293160 used
+beta.4, SHA a74cb2f9e732e62ba6842b7b157c1f8de0bad2832b495012dee500a75bb2eca3.
+The exact beta.6 digest has one-client cookbook evidence, so it still needs
+one focused two-client shared-meal check. Keep all prior evidence with its
+original identities; bytecode equivalence is not exact-build runtime proof.
+
+Use `[meal-share-beta6]` only on the existing authorized branch and standard
+free hosted fixture. Reuse, without rebuilding, beta.6 from source commit
+a204225a735dfd34856cd4ecf87abc679a27674a / build run 46939868842:
+`NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar`, 131154 bytes, SHA-256
+de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879.
+Compile only the existing separate connected companion, with an exact beta.6
+dependency. Reject any task graph that rebuilds production. All three runtime
+proofs must bind actual loaded archive/class bytes to this digest and record
+Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21.0.13.1+2-LTS.
+
+One ordinary bread, one native sneak/use input with natural player targeting.
+Start each ordinary non-op player at hunger 5, saturation 0, no discoveries or
+hearts. Giver starts with two bread, recipient none. After sharing, exactly one
+bread remains, each player has hunger 7, saturation 3, one stored half hunger
+point, one Bread discovery and one co-op share credit. This preserves the
+existing odd-nutrition rule. Both actual Tried pages opened with J must show
+Bread as Tasted and progress 1/3, matching server records. Capture both before
+states, both after states and both Tried pages as six original PNGs in the
+single named `NomNomUwU-evidence` artifact. Close through ordinary Escape.
+
+No production behavior, heart migration, rule/config changes, extra meals,
+new dependencies, EMI substitute, audio/margin rerun, live/TEST/PC access,
+local build/launch, paid runner, installation, exposure, merge or release.
+Work solo. Stop at a denied existing-branch upload; do not change publication
+routes or blindly retrigger a delayed run. Historical scope sections below
+are retained as history and do not authorize rerunning completed cases.
+
+
 ## Current narrow world-visibility follow-up
 
 Run 46939868842, production/harness commit

@@ -40,9 +40,14 @@ import net.neoforged.neoforge.internal.versions.neoforge.NeoForgeVersion;
 public final class ConnectedRuntimeProof {
     private static String productionSha;
     private static long productionBytes;
-    private static final String VERSION = "0.1.0-beta.4";
+    private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
+    private static final String VERSION = SHARE_BETA6 ? "0.1.0-beta.6" : "0.1.0-beta.4";
+    private static final String FIXTURE_VERSION = "0.1.0-beta.4";
+    private static final String BETA6_SHA = "de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879";
+    private static final String BETA6_COMMIT = "a204225a735dfd34856cd4ecf87abc679a27674a";
+    private static final String BETA6_RUN = "46939868842";
     private static final String PRODUCTION_FILE = "NomNomUwU-1.21.1-neoforge-" + VERSION + ".jar";
-    private static final String FIXTURE_FILE = "NomNomUwU-connected-fixtures-" + VERSION + ".jar";
+    private static final String FIXTURE_FILE = "NomNomUwU-connected-fixtures-" + FIXTURE_VERSION + ".jar";
     private static final String FIXTURE_ID = "nomnomuwu_connected";
     private static final String REPOSITORY = "WeepingAngeIs/NomNomUwU";
     private static final String JAVA_RUNTIME = "21.0.13.1+2-LTS";
@@ -139,7 +144,7 @@ public final class ConnectedRuntimeProof {
         require(expected.get("repository").getAsString().equals(REPOSITORY)
                 && expected.get("commit").getAsString().equals(harnessCommit)
                 && expected.get("run_id").getAsString().equals(run)
-                && expected.get("rebuilt").getAsBoolean(), "CANDIDATE_BUILD_PROVENANCE_MISMATCH");
+                && expected.get("rebuilt").getAsBoolean() == !SHARE_BETA6, "CANDIDATE_BUILD_PROVENANCE_MISMATCH");
         JsonObject expectedJar = expected.getAsJsonObject("production_jar");
         require(expectedJar.get("file").getAsString().equals(PRODUCTION_FILE)
                 && expectedJar.get("version").getAsString().equals(VERSION), "CANDIDATE_ARCHIVE_NAME_MISMATCH");
@@ -147,6 +152,13 @@ public final class ConnectedRuntimeProof {
         productionBytes = expectedJar.get("bytes").getAsLong();
         require(productionSha.matches("[0-9a-f]{64}") && productionBytes > 10000
                 && productionBytes < 5_000_000, "CANDIDATE_FINGERPRINT_INVALID");
+        if (SHARE_BETA6) {
+            JsonObject source = expected.getAsJsonObject("production_source");
+            require(productionSha.equals(BETA6_SHA) && productionBytes == 131154
+                    && source.get("commit").getAsString().equals(BETA6_COMMIT)
+                    && source.get("run_id").getAsString().equals(BETA6_RUN)
+                    && source.get("reused_without_rebuild").getAsBoolean(), "EXACT_BETA6_SOURCE_REQUIRED");
+        }
 
         productionPath = expectedArchive("nomnomuwu.expectedJar", PRODUCTION_FILE);
         fixturePath = expectedArchive("nomnomuwu.expectedFixtureJar", FIXTURE_FILE);
@@ -163,7 +175,7 @@ public final class ConnectedRuntimeProof {
         requireArchive(ModList.get().getModFileById("nomnomuwu").getFile().getFilePath(), productionPath);
         var fixtureContainer = ModList.get().getModContainerById(FIXTURE_ID)
                 .orElseThrow(() -> new ProbeFailure("FIXTURE_MOD_MISSING"));
-        require(fixtureContainer.getModInfo().getVersion().toString().equals(VERSION), "LOADED_FIXTURE_VERSION_MISMATCH");
+        require(fixtureContainer.getModInfo().getVersion().toString().equals(FIXTURE_VERSION), "LOADED_FIXTURE_VERSION_MISMATCH");
         requireArchive(ModList.get().getModFileById(FIXTURE_ID).getFile().getFilePath(), fixturePath);
 
         JsonObject mod;
@@ -190,9 +202,9 @@ public final class ConnectedRuntimeProof {
         origin.add("code_sources", origins);
         JsonObject productionSource = new JsonObject();
         productionSource.addProperty("repository", REPOSITORY);
-        productionSource.addProperty("commit", harnessCommit);
-        productionSource.addProperty("run_id", run);
-        productionSource.addProperty("reused_without_rebuild", false);
+        productionSource.addProperty("commit", SHARE_BETA6 ? BETA6_COMMIT : harnessCommit);
+        productionSource.addProperty("run_id", SHARE_BETA6 ? BETA6_RUN : run);
+        productionSource.addProperty("reused_without_rebuild", SHARE_BETA6);
         JsonObject harnessSource = new JsonObject();
         harnessSource.addProperty("repository", REPOSITORY);
         harnessSource.addProperty("commit", harnessCommit);

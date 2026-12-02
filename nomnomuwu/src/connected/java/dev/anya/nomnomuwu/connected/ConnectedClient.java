@@ -25,6 +25,8 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -42,6 +44,7 @@ import org.lwjgl.glfw.GLFW;
  */
 @EventBusSubscriber(modid = "nomnomuwu_connected", value = Dist.CLIENT)
 public final class ConnectedClient {
+    private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final String ROLE = System.getProperty("nomnomuwu.connectedRole", "");
     private static final boolean ENABLED = ROLE.equals("a") || ROLE.equals("b");
     private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot", "."));
@@ -137,6 +140,7 @@ public final class ConnectedClient {
             switch (text(command, "action", "")) {
                 case "interact" -> interact(minecraft);
                 case "capture_world" -> captureWorld(minecraft);
+                case "meal_state" -> mealState(minecraft);
                 case "open_journal" -> openJournal(minecraft);
                 case "journal_tab" -> journalTab(minecraft);
                 case "toggle_feeding" -> toggleFeeding(minecraft);
@@ -188,6 +192,17 @@ public final class ConnectedClient {
         } else if (step == 3 && elapsed(400)) {
             completeWithCapture(minecraft);
         }
+    }
+
+    private static void mealState(Minecraft minecraft) throws Exception {
+        require(SHARE_BETA6, "Meal observation requires the narrow exact-beta6 mode");
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            setKey(minecraft.options.keyShift, false);
+            advance(1);
+        }
+        aim(minecraft, requiredPlayer(minecraft), false);
+        if (step == 1 && elapsed(700)) completeWithCapture(minecraft);
     }
 
     private static void captureWorld(Minecraft minecraft) throws Exception {
@@ -460,6 +475,7 @@ public final class ConnectedClient {
     }
 
     private static void finish(Minecraft minecraft) throws Exception {
+        if (SHARE_BETA6 && !closeAllScreens(minecraft)) return;
         ConnectedRuntimeProof.checkpoint("complete");
         facts.addProperty("completed", true);
         acknowledge(minecraft);
@@ -564,11 +580,37 @@ public final class ConnectedClient {
 
     private static void addSnapshotFacts() throws Exception {
         JsonObject snapshot = latest();
+        if (SHARE_BETA6) {
+            Screen screen = Minecraft.getInstance().screen;
+            require(screen instanceof NomJournalScreen, "Actual journal required for received meal snapshot");
+            JsonObject rendered = ((JsonObject) instanceField(screen, "snapshot")).deepCopy();
+            require(rendered.getAsJsonObject("player").equals(snapshot.getAsJsonObject("player")),
+                    "Rendered book snapshot differs from the latest received server state");
+            snapshot = rendered;
+            List<?> rows = (List<?>) instanceField(screen, "rows");
+            require((int) instanceField(screen, "tab") == 0 && rows.size() == 1,
+                    "Tried page must contain exactly the newly shared bread");
+            JsonArray tried = new JsonArray();
+            for (var value : snapshot.getAsJsonArray("foods")) {
+                JsonObject food = value.getAsJsonObject();
+                if (food.get("tried").getAsBoolean()) tried.add(food.get("id").getAsString());
+            }
+            require(tried.size() == 1, "Actual book snapshot must contain one first-taste credit");
+            JsonObject book = new JsonObject();
+            book.addProperty("tab", 0);
+            book.addProperty("rowCount", rows.size());
+            book.addProperty("onlyTriedFood", tried.get(0).getAsString());
+            book.addProperty("visibleItem", (String) recordValue(rows.getFirst(), "itemId"));
+            book.addProperty("visibleTitle", (String) recordValue(rows.getFirst(), "title"));
+            book.addProperty("visibleSubtitle", (String) recordValue(rows.getFirst(), "subtitle"));
+            book.addProperty("snapshotMatchesReceived", true);
+            facts.add("actualBook", book);
+        }
         if (!snapshot.has("player")) return;
         JsonObject source = snapshot.getAsJsonObject("player");
         JsonObject safe = new JsonObject();
         for (String key : new String[] {"allowFeeding", "triedCount", "eligibleCount", "progressCount",
-                "earnedHearts", "nextMilestone", "feeds", "sharedMeals"})
+                "earnedHearts", "nextMilestone", "feeds", "sharedMeals", "foodsToNext", "halfNutritionRemainder"})
             if (source.has(key)) safe.add(key, source.get(key).deepCopy());
         facts.add("serverSnapshot", safe);
         if (snapshot.has("lockedRecipes")) facts.add("lockedRecipes", snapshot.get("lockedRecipes").deepCopy());
@@ -605,6 +647,19 @@ public final class ConnectedClient {
     }
 
     private static void completeWithCapture(Minecraft minecraft) throws Exception {
+        if (SHARE_BETA6 && !captureStarted) {
+            JsonObject local = new JsonObject();
+            local.addProperty("hunger", minecraft.player.getFoodData().getFoodLevel());
+            local.addProperty("saturation", minecraft.player.getFoodData().getSaturationLevel());
+            local.addProperty("maxHealth", minecraft.player.getMaxHealth());
+            int bread = 0;
+            for (int i = 0; i < minecraft.player.getInventory().getContainerSize(); i++) {
+                ItemStack stack = minecraft.player.getInventory().getItem(i);
+                if (stack.is(Items.BREAD)) bread += stack.getCount();
+            }
+            local.addProperty("breadItems", bread);
+            facts.add("localMealState", local);
+        }
         String filename = text(command, "capture", "");
         if (filename.isEmpty()) { acknowledge(minecraft); return; }
         if (!captureStarted) {
@@ -664,7 +719,7 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", "connected-clients-visual-fix-v2");
+        result.addProperty("suite", SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-visual-fix-v2");
         result.addProperty("role", ROLE);
         result.addProperty("passed", passed);
         result.addProperty("status", passed ? "passed" : finished ? "failed" : "running");

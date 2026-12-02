@@ -38,6 +38,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * client input and the packaged production JAR. IPC never carries a gameplay packet.
  */
 public final class ConnectedServer {
+    private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
+    private static final String SUITE = SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-beta4-visual-fix-v1";
     private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot"));
     private static final JsonArray RESULTS = new JsonArray();
     private static final List<Step> STEPS = new ArrayList<>();
@@ -206,10 +208,11 @@ public final class ConnectedServer {
         command("tp NomFixtureA 0.5 81 0.5 -90 0");
         command("tp NomFixtureB 2.5 81 0.5 90 0");
         hunger(5, 5);
-        hold(Items.APPLE, 4);
+        hold(SHARE_BETA6 ? Items.BREAD : Items.APPLE, SHARE_BETA6 ? 2 : 4);
     }
 
     private static void buildSteps() {
+        if (SHARE_BETA6) { buildShareSteps(); return; }
         step("nearby-hunger-visible", () -> {}, "a", capture("01-nearby-hunger.png", false), () -> {
             require(a.distanceToSqr(b) < 9, "Players must be nearby");
             state(a, 5, 0, 0); state(b, 5, 0, 0);
@@ -386,6 +389,72 @@ public final class ConnectedServer {
         return result;
     }
 
+    /** One ordinary meal only; no admin progress, synthetic snapshot, or repeated action. */
+    private static void buildShareSteps() {
+        step("baseline-giver", () -> {}, "a", action("meal_state", "01-giver-before-bread.png"), () -> {
+            assertBreadBaseline(); clientMealState(a, 5, 0, 2);
+        });
+        step("baseline-recipient", () -> {}, "b", action("meal_state", "02-recipient-before-bread.png"), () -> {
+            assertBreadBaseline(); clientMealState(b, 5, 0, 0);
+        });
+        step("one-native-shared-bread", () -> {}, "a", interact(true, 1, "03-giver-after-share.png"), () -> {
+            require(networkInteractions - interactionsBefore == 1, "Exactly one native main-hand interaction required");
+            JsonObject f = pendingAck.getAsJsonObject("facts");
+            require(f.get("actualNaturalRaycast").getAsBoolean() && f.get("sneakState").getAsBoolean()
+                    && f.get("useClicksIssued").getAsInt() == 1, "One natural sneak-use input required");
+            assertSharedBread(); clientMealState(a, 7, 3, 1);
+        });
+        step("recipient-half-meal", () -> {}, "b", action("meal_state", "04-recipient-after-share.png"), () -> {
+            assertSharedBread(); clientMealState(b, 7, 3, 0);
+        });
+        step("giver-tried-journal", () -> {}, "a", action("open_journal", "05-giver-tried-bread.png"), () -> {
+            assertSharedBread(); clientSnapshot(a); clientMealState(a, 7, 3, 1);
+        });
+        step("recipient-tried-journal", () -> {}, "b", action("open_journal", "06-recipient-tried-bread.png"), () -> {
+            assertSharedBread(); clientSnapshot(b); clientMealState(b, 7, 3, 0);
+        });
+    }
+
+    private static void assertBreadBaseline() {
+        state(a, 5, 0, 0); state(b, 5, 0, 0); carry(0); shares(0);
+        require(networkInteractions == 0 && breadCount(a) == 2 && breadCount(b) == 0,
+                "Fresh bread baseline changed before native input");
+        near(a.getFoodData().getSaturationLevel(), 0, "Baseline saturation A");
+        near(b.getFoodData().getSaturationLevel(), 0, "Baseline saturation B");
+    }
+
+    private static void assertSharedBread() {
+        state(a, 7, 1, 0); state(b, 7, 1, 0); carry(1); shares(1); count(1);
+        require(networkInteractions == 1 && breadCount(a) == 1 && breadCount(b) == 0,
+                "One shared meal must consume exactly one item across both inventories");
+        for (ServerPlayer player : List.of(a, b)) {
+            require(record(player).discoveredFoods.contains("minecraft:bread"), "Each participant must discover bread once");
+            require(record(player).foodsFed == 0 && record(player).feedingsReceived == 0,
+                    "Shared meal must not award feeding credit");
+            require(NomProgress.allowFeeding(player), "Receiving default changed unexpectedly");
+            near(player.getFoodData().getSaturationLevel(), 3, "Half-bread saturation");
+        }
+    }
+
+    private static int breadCount(ServerPlayer player) {
+        int count = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (stack.is(Items.BREAD)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    private static void clientMealState(ServerPlayer player, int hunger, double saturation, int bread) {
+        JsonObject local = pendingAck.getAsJsonObject("facts").getAsJsonObject("localMealState");
+        require(local != null && local.get("hunger").getAsInt() == hunger
+                && local.get("hunger").getAsInt() == player.getFoodData().getFoodLevel()
+                && local.get("breadItems").getAsInt() == bread && bread == breadCount(player),
+                "Connected client hunger and inventory must agree with server");
+        near(local.get("saturation").getAsDouble(), saturation, "Client half-meal saturation");
+        near(local.get("maxHealth").getAsDouble(), player.getAttributeValue(Attributes.MAX_HEALTH), "Client permanent health");
+    }
+
     private static JsonObject interact(boolean share, int clicks, String screenshot) {
         JsonObject result = action("interact", screenshot);
         result.addProperty("target", "NomFixtureB");
@@ -480,6 +549,20 @@ public final class ConnectedServer {
                 "Connected book receiving preference must match authoritative state");
         require(received.get("sharedMeals").getAsInt() == record(player).foodsShared,
                 "Connected book sharing count must match authoritative state");
+        if (SHARE_BETA6) {
+            require(received.get("triedCount").getAsInt() == 1 && received.get("progressCount").getAsInt() == 1
+                    && received.get("nextMilestone").getAsInt() == 3 && received.get("foodsToNext").getAsInt() == 2
+                    && received.get("halfNutritionRemainder").getAsInt() == 1,
+                    "Actual book progress and odd-nutrition remainder must match the single meal");
+            JsonObject book = pendingAck.getAsJsonObject("facts").getAsJsonObject("actualBook");
+            require(book != null && book.get("tab").getAsInt() == 0 && book.get("rowCount").getAsInt() == 1
+                    && book.get("onlyTriedFood").getAsString().equals("minecraft:bread")
+                    && book.get("visibleItem").getAsString().equals("minecraft:bread")
+                    && book.get("visibleTitle").getAsString().equals("Bread")
+                    && book.get("visibleSubtitle").getAsString().contains("Tasted")
+                    && book.get("snapshotMatchesReceived").getAsBoolean(),
+                    "Rendered Tried page must show exactly the server-acknowledged bread discovery");
+        }
     }
 
     private static void assertConnections() throws ReflectiveOperationException {
@@ -555,6 +638,7 @@ public final class ConnectedServer {
     }
 
     private static void assertFinalState() {
+        if (SHARE_BETA6) { assertSharedBread(); return; }
         state(a, 5, 3, 1); state(b, 5, 3, 1);
         shares(5);
         require(record(a).foodsFed == 1 && record(b).feedingsReceived == 1, "Final feeding counter changed unexpectedly");
@@ -572,13 +656,23 @@ public final class ConnectedServer {
         result.addProperty("meals_shared", record(player).foodsShared);
         result.addProperty("meals_fed", record(player).foodsFed);
         result.addProperty("half_nutrition_remainder", record(player).halfNutritionRemainder);
+        if (SHARE_BETA6) {
+            JsonArray tried = new JsonArray();
+            record(player).discoveredFoods.stream().sorted().forEach(tried::add);
+            result.add("tried_food_ids", tried);
+            result.addProperty("bread_items", breadCount(player));
+            result.addProperty("progress_offset", record(player).progressOffset);
+            result.addProperty("granted_hearts", record(player).grantedHearts);
+            result.addProperty("shares_received", record(player).sharesReceived);
+            result.addProperty("feedings_received", record(player).feedingsReceived);
+        }
         return result;
     }
 
     private static void writeProgress(String status) throws IOException {
         JsonObject result = new JsonObject();
         result.addProperty("schema", 1);
-        result.addProperty("suite", "connected-clients-beta4-visual-fix-v1");
+        result.addProperty("suite", SUITE);
         result.addProperty("status", status);
         result.addProperty("clients", 2);
         result.addProperty("transport", "real-tcp-loopback");
@@ -597,7 +691,7 @@ public final class ConnectedServer {
         try {
             JsonObject result = new JsonObject();
             result.addProperty("schema", 1);
-            result.addProperty("suite", "connected-clients-beta4-visual-fix-v1");
+            result.addProperty("suite", SUITE);
             result.addProperty("status", "failed");
             result.addProperty("scenario", stepIndex < STEPS.size() ? STEPS.get(stepIndex).name : "startup-or-finish");
             result.addProperty("failure_type", failure.getClass().getSimpleName());

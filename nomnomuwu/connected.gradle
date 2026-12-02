@@ -1,7 +1,9 @@
-// Build the narrow visual-fix candidate, then load only its packaged bytes.
+// The beta.6 meal check reuses the exact hosted archive; other historical modes build.
 // The separate connected companion never enters the production artifact.
-def connectedProductionJar = tasks.named('jar', Jar)
-def connectedProductionFile = connectedProductionJar.flatMap { it.archiveFile }
+def connectedShareBeta6 = System.getenv('NOM_SHARE_BETA6') == 'true'
+def connectedProductionFile = connectedShareBeta6
+        ? providers.provider { layout.projectDirectory.file('build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar') }
+        : tasks.named('jar', Jar).flatMap { it.archiveFile }
 def connectedRoot = file('run-connected/shared')
 sourceSets {
     connected {}
@@ -18,10 +20,28 @@ def connectedFixtureJar = tasks.register('connectedFixtureJar', Jar) {
     group = 'verification'
     description = 'Packages the disposable two-client driver, separate from the production candidate JAR.'
     archiveBaseName = 'NomNomUwU-connected-fixtures'
+    archiveVersion = '0.1.0-beta.4'
     destinationDirectory = layout.buildDirectory.dir('connected-fixtures')
     from sourceSets.connected.output
     manifest { attributes 'Implementation-Title': 'NomNomUwU disposable connected-client fixtures',
-            'Implementation-Version': project.version }
+            'Implementation-Version': '0.1.0-beta.4' }
+}
+tasks.named('processConnectedResources', ProcessResources) {
+    inputs.property('shareBeta6', connectedShareBeta6)
+    if (connectedShareBeta6) filesMatching('META-INF/neoforge.mods.toml') {
+        filter { line -> line.replace('versionRange="[0.1.0-beta.4]"', 'versionRange="[0.1.0-beta.6]"') }
+    }
+}
+if (connectedShareBeta6) {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('GITHUB_REPOSITORY') != 'WeepingAngeIs/NomNomUwU') {
+        throw new GradleException('Exact beta.6 meal verification is hosted-only in the authorized repository.')
+    }
+    gradle.taskGraph.whenReady { graph ->
+        def forbidden = ['compileJava', 'processResources', 'jar', 'sourcesJar', 'build']
+        if (graph.allTasks.any { it.project == project && forbidden.contains(it.name) }) {
+            throw new GradleException('Exact beta.6 reuse forbids production compilation or repackaging.')
+        }
+    }
 }
 dependencies {
     connectedImplementation files(connectedProductionFile)
@@ -54,6 +74,7 @@ def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
         jvmArgument(role == 'server' ? '-Xmx1024M' : '-Xmx1536M')
         jvmArgument '-XX:ActiveProcessorCount=2'
         systemProperty 'nomnomuwu.connected', 'true'
+        systemProperty 'nomnomuwu.shareBeta6', connectedShareBeta6.toString()
         systemProperty 'nomnomuwu.connectedRoot', connectedRoot.absolutePath
         systemProperty 'nomnomuwu.connectedRole', role
         systemProperties.put('nomnomuwu.expectedJar', connectedProductionFile.map { it.asFile.absolutePath })
