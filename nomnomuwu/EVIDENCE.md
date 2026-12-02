@@ -1,6 +1,34 @@
 # Screenshot and test evidence
 
-## Current candidate: beta.4 visual fixes
+## Current user-authorized narration-only follow-up
+
+Reuse the unchanged beta.4 JAR from commit `1580f7e2c94e42e3b39373f05bcdbb8ae94f117d`,
+run `46835293160`: 131,039 bytes, SHA-256
+`a74cb2f9e732e62ba6842b7b157c1f8de0bad2832b495012dee500a75bb2eca3`.
+The user authorized checking native flite availability and actual audible cookbook
+narration on a standard free hosted runner. Work solo; marker `[narration-smoke]`.
+Build only a separate disposable narration companion against the existing archive.
+Preserve the complete 38-step/27-capture two-client evidence byte-for-byte; do not
+repeat those already-passing checks or rebuild production for this follow-up.
+
+The new fixture uses one real graphical client connected to a fresh disposable
+dedicated server. Ordinary eating reveals Bread; the J key and actual keyboard
+handler open/navigate the journal, cookbook, recipe and receiving control. A
+pass-through observer records native narrator calls without changing their text
+or invoking synthetic replacement speech. Capture the actual output via a private
+runner-only PulseAudio sink, with a silent control and unmodified original WAVs
+and Minecraft PNGs. Flite comes only from Ubuntu 24.04's official packages; record
+installed versions and the loaded client library hashes. No microphone, user PC,
+private music, saved world/player data or raw launcher logs enter the artifact.
+
+Require fresh packaged runtime proofs and separate source-JAR/harness provenance.
+The exact target remains Minecraft 1.21.1, NeoForge 21.1.249 and Java 21.0.13.1+2-LTS.
+No exact approved EMI binary/source/hash is established, so leave EMI absent and
+report that gap. Stop at a denied existing-branch upload without switching routes.
+Keep all new originals and the unchanged prior evidence in `NomNomUwU-evidence`.
+The passing-count/audio claims come from the completed run, not this plan.
+
+## Existing candidate: beta.4 visual fixes
 
 The user authorized correcting hunger-fill contrast and Together text clipping,
 then retesting the actual player/book entry points with two connected clients.

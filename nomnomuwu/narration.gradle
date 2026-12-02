@@ -1,0 +1,77 @@
+// Reuse the exact approved beta.4 production artifact. Only this companion builds.
+def narrationProduction = layout.projectDirectory.file('build/narration-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.4.jar')
+def narrationRoot = file('run-narration/shared')
+sourceSets {
+    narration {}
+    narrationRuntime {
+        java.setSrcDirs([])
+        resources.setSrcDirs([])
+    }
+}
+sourceSets.narrationRuntime.runtimeClasspath = configurations.narrationRuntimeRuntimeClasspath
+neoForge.addModdingDependenciesTo sourceSets.narration
+neoForge.addModdingDependenciesTo sourceSets.narrationRuntime
+def narrationFixture = tasks.register('narrationFixtureJar', Jar) {
+    group = 'verification'
+    archiveBaseName = 'NomNomUwU-narration-fixtures'
+    destinationDirectory = layout.buildDirectory.dir('narration-fixtures')
+    from sourceSets.narration.output
+}
+dependencies {
+    narrationImplementation files(narrationProduction)
+    narrationRuntimeRuntimeOnly files(narrationProduction, narrationFixture.flatMap { it.archiveFile })
+}
+def verifyNarrationRuntime = tasks.register('verifyNarrationRuntime') {
+    dependsOn narrationFixture
+    doLast {
+        def candidate = narrationProduction.asFile.canonicalFile
+        def runtimeFiles = sourceSets.narrationRuntime.runtimeClasspath.files.collect { it.canonicalFile }.toSet()
+        if (!candidate.isFile() || candidate.length() != 131039 || runtimeFiles.any { it.isDirectory() }
+                || !runtimeFiles.contains(candidate)
+                || !runtimeFiles.contains(narrationFixture.get().archiveFile.get().asFile.canonicalFile)) {
+            throw new GradleException('Narration requires the exact external production JAR and packaged fixture only.')
+        }
+    }
+}
+['Server': 'server', 'Client': 'client'].each { suffix, role ->
+    neoForge.runs.create("narration${suffix}") {
+        if (role == 'server') server() else client()
+        sourceSet = sourceSets.narrationRuntime
+        loadedMods = []
+        gameDirectory = file("run-narration/${role}")
+        taskBefore verifyNarrationRuntime
+        jvmArgument '-Xms256M'
+        jvmArgument(role == 'server' ? '-Xmx1024M' : '-Xmx1536M')
+        jvmArgument '-XX:ActiveProcessorCount=2'
+        systemProperty 'nomnomuwu.narration', 'true'
+        systemProperty 'nomnomuwu.narrationRoot', narrationRoot.absolutePath
+        systemProperty 'nomnomuwu.narrationRole', role
+        systemProperty 'nomnomuwu.expectedJar', narrationProduction.asFile.absolutePath
+        systemProperty 'nomnomuwu.expectedIdentity', file('build/narration-inputs/input-provenance.json').absolutePath
+        systemProperties.put('nomnomuwu.expectedFixtureJar', narrationFixture.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
+        systemProperty 'nomnomuwu.runtimeProof', new File(narrationRoot, "runtime-${role}.json").absolutePath
+        if (role == 'server') programArgument '--nogui'
+        else programArguments.addAll('--username', 'NomNarrationFixture', '--width', '960', '--height', '640',
+                '--quickPlayMultiplayer', '127.0.0.1:25565')
+    }
+}
+tasks.named('compileNarrationJava', JavaCompile) {
+    doFirst {
+        def compiler = javaCompiler.get().metadata
+        if (System.getenv('GITHUB_ACTIONS') != 'true' || compiler.languageVersion.asInt() != 21
+                || compiler.javaRuntimeVersion != '21.0.13.1+2-LTS') {
+            throw new GradleException('Narration fixtures compile only on the authorized hosted Java 21 runtime.')
+        }
+    }
+}
+tasks.register('prepareNarrationLaunches') {
+    group = 'verification'
+    dependsOn verifyNarrationRuntime, 'createNarrationServerLaunchScript', 'createNarrationClientLaunchScript'
+    doLast {
+        def launches = [:]
+        ['Server': 'server', 'Client': 'client'].each { suffix, role ->
+            launches[role] = tasks.named("createNarration${suffix}LaunchScript").get().launchScript.get().asFile.absolutePath
+        }
+        file('build/narration-launches.json').text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(launches)) + '\n'
+    }
+}

@@ -145,3 +145,4 @@ tasks.named('jar') {
 }
 
 apply from: 'connected.gradle'
+apply from: 'narration.gradle'
