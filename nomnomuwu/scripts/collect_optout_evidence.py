@@ -60,6 +60,15 @@ def main():
         shutil.copytree(DEST / PRIOR, OUT / PRIOR, dirs_exist_ok=True)
         manifest['retained_evidence']['preserved_file_count'] = len(record['prior_files'])
         check(record['reconciliation']['status'] == 'exact-beta6-recipient-optout-gap-confirmed', 'Reconciliation missing')
+        attempt = record.get('prior_attempt', {})
+        if attempt:
+            manifest['prior_attempt'] = {k: v for k, v in attempt.items() if k != 'files'}
+            manifest['prior_attempt']['preserved_file_count'] = len(attempt['files'])
+            for name, digest in attempt['files'].items():
+                source = DEST / attempt['directory'] / name
+                check(source.is_file() and identity(source)['sha256'] == digest, 'Original failed-run file changed: ' + name)
+                target = OUT / attempt['directory'] / name
+                target.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(source, target)
     else:
         issues.append('Verified input provenance unavailable')
     check((DEST / JAR).is_file() and identity(DEST / JAR) == {'bytes': BYTES, 'sha256': SHA}, 'Reused production archive differs')
@@ -140,7 +149,7 @@ def main():
             wanted = {'triedCount': 0, 'progressCount': 0, 'earnedHearts': 0, 'nextMilestone': 3, 'foodsToNext': 3,
                       'sharedMeals': 0, 'halfNutritionRemainder': 0, 'allowFeeding': allowed, 'feeds': 0}
             check(all(snapshot.get(k) == v for k, v in wanted.items()) and book.get('tab') == (3 if i == 2 else 0)
-                  and book.get('rowCount') == 0 and book.get('triedFoodIds') == [] and book.get('snapshotMatchesReceived') is True
+                  and book.get('rowCount') == (10 if i == 2 else 0) and book.get('triedFoodIds') == [] and book.get('snapshotMatchesReceived') is True
                   and book.get('acceptFoodLabel') == 'Accept food: ' + ('ON' if allowed else 'OFF'),
                   'Actual received book differs from unchanged authoritative progress: ' + name)
             if i == 2:
@@ -192,6 +201,9 @@ def main():
               '## Retained evidence', '',
               f'[Complete original successful beta.6 meal bundle]({PRIOR}/index.md), run {REUSE_RUN}, retained byte-for-byte without rerunning.',
               'Older opt-out checks used beta.3/beta.4; their original run/JAR identities remain explicit. Nested cookbook, audio and headless evidence is unchanged.',
+              'First attempt 46991035903 stopped before any meal at a fixture assertion: Together legitimately contains ten help/achievement rows, while Tried is empty.',
+              'Its original incomplete manifest, results and two baseline captures are retained under fixture-assertion-failure/. The shared green subtree is stored once at ../prior-beta6-meal-share relative to that folder.',
+              'This continuation changes only that fixture row expectation. No production bytes or gameplay rules changed.',
               'Historical headless checks have results but no screenshots; separate visual demos retain their original scope.', '', '## Scope limits', '']
     lines += ['- ' + gap for gap in manifest['gaps']]
     if issues:

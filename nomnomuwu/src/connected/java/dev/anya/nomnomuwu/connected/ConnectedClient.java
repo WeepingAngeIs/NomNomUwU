@@ -644,8 +644,8 @@ public final class ConnectedClient {
             }
             int tab = (int) instanceField(screen, "tab");
             List<?> rows = (List<?>) instanceField(screen, "rows");
-            require((tab == 0 || tab == 3) && rows.isEmpty() && tried.isEmpty(),
-                    "Rejected meal must leave the Tried and Together book progress empty");
+            require((tab == 0 || tab == 3) && (tab == 0 ? rows.isEmpty() : rows.size() == 10) && tried.isEmpty(),
+                    "Tried must stay empty; Together retains its ten existing help and achievement rows");
             String label = "Accept food: " + (snapshot.getAsJsonObject("player").get("allowFeeding").getAsBoolean() ? "ON" : "OFF");
             require(findButton(screen, label) != null, "Rendered receiving control must match the acknowledged preference");
             JsonObject book = new JsonObject();

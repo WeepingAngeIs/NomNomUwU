@@ -481,7 +481,7 @@ public final class ConnectedServer {
                 && snapshot.get("halfNutritionRemainder").getAsInt() == 0,
                 "Refused meal cannot change the actual book progress snapshot");
         JsonObject book = facts.getAsJsonObject("actualBook");
-        require(book.get("tab").getAsInt() == tab && book.get("rowCount").getAsInt() == 0
+        require(book.get("tab").getAsInt() == tab && book.get("rowCount").getAsInt() == (tab == 3 ? 10 : 0)
                 && book.getAsJsonArray("triedFoodIds").isEmpty() && book.get("snapshotMatchesReceived").getAsBoolean()
                 && book.get("acceptFoodLabel").getAsString().equals("Accept food: " + (NomProgress.allowFeeding(player) ? "ON" : "OFF")),
                 "Actual book must show unchanged progress and the authoritative receiving preference");

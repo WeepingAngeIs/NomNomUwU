@@ -14,6 +14,11 @@ DEST = ROOT / 'build/connected-inputs'
 REUSE_RUN = 46986693785
 REUSE_COMMIT = '5d52e537415e9a7380c118562579cff15792ccb5'
 PRIOR = 'prior-beta6-meal-share'
+FAILURE_RUN = 46991035903
+FAILURE_COMMIT = 'ea8ceb1e552923408ce460a2718cb1b4f4eab97a'
+FAILURE_DIR = 'fixture-assertion-failure'
+FAILURE_ARTIFACT = 15665080779
+FAILURE_SHA = '6016a1d990e13736c2a64797c08b098dcbf29229bbd2e0f86f9bb56568c213df'
 ARTIFACTS = [
     (15663821971, 'NomNomUwU-test-jar', '2e2dfc9696caf983f48828e62ce3ae2dc50a35fed40ed2030828e38d301bd65a', 'source-jar'),
     (15662182163, 'NomNomUwU-evidence', 'f6aa7da1298720ff701150d6103aa724800879195f58f7df20b44a3250a1d10f', PRIOR),
@@ -58,6 +63,8 @@ def verify():
             and source['reused_without_rebuild'], 'BETA6_PRODUCTION_SOURCE_MISMATCH')
     for name, digest in record['prior_files'].items():
         require(sha(DEST / PRIOR / name) == digest, 'RETAINED_ORIGINAL_EVIDENCE_CHANGED')
+    for name, digest in record['prior_attempt']['files'].items():
+        require(sha(DEST / FAILURE_DIR / name) == digest, 'ORIGINAL_FAILED_ATTEMPT_CHANGED')
     require(reconcile(DEST / PRIOR) == record['reconciliation'], 'OPTOUT_RECONCILIATION_CHANGED')
     return record
 
@@ -85,12 +92,37 @@ def fetch():
     require(manifest['status'] == 'complete' and manifest['runtime_verified'] and not manifest['issues']
             and manifest['meal_result']['verified'] and manifest['harness_commit'] == REUSE_COMMIT
             and manifest['production_jar']['sha256'] == SHA, 'EXACT_BETA6_MEAL_EVIDENCE_MISMATCH')
+    failed_run = request(f'actions/runs/{FAILURE_RUN}')
+    require(failed_run['head_sha'] == FAILURE_COMMIT and failed_run['status'] == 'completed'
+            and failed_run['conclusion'] == 'failure', 'KNOWN_FIXTURE_ASSERTION_RUN_REQUIRED')
+    failed_meta = request(f'actions/artifacts/{FAILURE_ARTIFACT}')
+    require(failed_meta['name'] == 'NomNomUwU-evidence' and not failed_meta['expired']
+            and failed_meta['workflow_run']['id'] == FAILURE_RUN, 'FAILED_ATTEMPT_ARTIFACT_MISMATCH')
+    failed_raw = request(f'actions/artifacts/{FAILURE_ARTIFACT}/zip', binary=True)
+    require(hashlib.sha256(failed_raw).hexdigest() == FAILURE_SHA, 'FAILED_ATTEMPT_ARCHIVE_CHANGED')
+    failed = DEST / FAILURE_DIR
+    extract(failed_raw, failed)
+    failure = json.loads((failed / 'results/failure-b.json').read_text())
+    require(failure['action'] == 'toggle_feeding' and failure['commandId'] == 3
+            and failure['reason'] == 'IllegalStateException: Rejected meal must leave the Tried and Together book progress empty',
+            'UNEXPECTED_PRIOR_FAILURE_REQUIRES_REVIEW')
+    for role in ('a', 'b'):
+        client = json.loads((failed / f'results/client-{role}-result.json').read_text())
+        require(not any(c['action'] == 'interact' for c in client['commands']), 'PRIOR_ATTEMPT_ALREADY_REACHED_MEAL_CHECK')
+    # Retain original failed-run diagnostics/captures without duplicating the shared 224-file green subtree.
+    failed_files = {str(p.relative_to(failed)): sha(p) for p in sorted(failed.rglob('*'))
+                    if p.is_file() and not str(p.relative_to(failed)).startswith(PRIOR + '/')}
     record = {'repository': REPO, 'commit': os.environ['GITHUB_SHA'], 'run_id': os.environ['GITHUB_RUN_ID'],
               'rebuilt': False, 'production_jar': {'file': JAR, 'version': '0.1.0-beta.6', 'bytes': BYTES, 'sha256': SHA},
               'production_source': {'repository': REPO, 'commit': SOURCE_COMMIT, 'run_id': str(SOURCE_RUN),
                                     'reused_without_rebuild': True},
               'artifacts': artifacts, 'reconciliation': reconcile(previous),
               'prior_evidence': {'directory': PRIOR, 'run_id': str(REUSE_RUN), 'commit': REUSE_COMMIT, 'rerun': False},
+              'prior_attempt': {'run_id': str(FAILURE_RUN), 'commit': FAILURE_COMMIT, 'directory': FAILURE_DIR,
+                                'artifact_id': FAILURE_ARTIFACT, 'archive_sha256': FAILURE_SHA, 'status': 'failure',
+                                'reason': failure['reason'], 'meal_attempted': False, 'files': failed_files,
+                                'fix': 'Tried has zero food rows; Together has ten existing help/achievement rows. Correct only the fixture assertion.',
+                                'shared_retained_subtree': '../' + PRIOR},
               'prior_files': {str(p.relative_to(previous)): sha(p) for p in sorted(previous.rglob('*')) if p.is_file()},
               'scope': 'Recipient opts out through native book controls, then one ordinary bread feeding attempt; compare both clients and server for no consumption, fullness, discovery or rewards.',
               'emi': {'installed': False, 'reason': 'Exact approved binary/source/checksum unavailable.'}}

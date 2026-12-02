@@ -2,6 +2,16 @@
 
 ## Current exact beta.6 recipient opt-out boundary
 
+The first scoped attempt, run 46991035903 at
+ea8ceb1e552923408ce460a2718cb1b4f4eab97a, stopped before a meal attempt:
+the fixture incorrectly expected Together to have zero rows. Its actual
+ten rows are existing help and achievement descriptions, distinct from
+tried-food entries. Correct only that assertion in client/server/collector;
+keep the requirement of zero discoveries, credit and completed advancements.
+Retain that run's original incomplete manifest, results and two baseline
+captures under `fixture-assertion-failure/`; store the shared green subtree
+once. A new disposable session still needs fresh baseline observations.
+
 The successful two-client bread share and both journals passed in run
 46986693785, commit 5d52e537415e9a7380c118562579cff15792ccb5. Cookbook margins
 and navigation also passed. Reuse the complete 224-file evidence bundle;
