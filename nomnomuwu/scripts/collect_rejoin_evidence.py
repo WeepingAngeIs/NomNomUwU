@@ -58,6 +58,15 @@ def main():
         manifest['retained_evidence']['preserved_file_count'] = len(record['prior_files'])
         check(len(record['prior_files']) == 256, 'Complete prior 256-file evidence required')
         check(record['reconciliation']['status'] == 'exact-beta6-recipient-rejoin-gap-confirmed', 'Reconciliation missing')
+        attempt = record.get('prior_attempt', {})
+        if attempt:
+            manifest['prior_attempt'] = {k: v for k, v in attempt.items() if k != 'files'}
+            manifest['prior_attempt']['preserved_file_count'] = len(attempt['files'])
+            for name, digest in attempt['files'].items():
+                source = DEST / attempt['directory'] / name
+                check(source.is_file() and identity(source)['sha256'] == digest, 'First rejoin attempt changed: ' + name)
+                target = OUT / attempt['directory'] / name
+                target.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(source, target)
     else:
         issues.append('Verified input provenance unavailable')
     check((DEST / JAR).is_file() and identity(DEST / JAR) == {'bytes': BYTES, 'sha256': SHA}, 'Reused production archive differs')
@@ -141,6 +150,7 @@ def main():
                   'Exactly one acknowledged native opt-out activation required')
         elif i == 1:
             check(facts.get('disconnectControl') == 'Disconnect' and facts.get('oldConnectionClosed') is True
+                  and facts.get('pauseMenuEntryPoint') == 'Minecraft.pauseGame(false)'
                   and facts.get('productionSnapshotCleared') is True
                   and facts.get('returnedScreen') in ('JoinMultiplayerScreen', 'TitleScreen'),
                   'Normal native departure and cache clearing not established')
@@ -190,7 +200,7 @@ def main():
              f'{JAR}: {BYTES} bytes. SHA-256: {SHA}. Reused without rebuilding.', '',
              '## Focused boundary', '', manifest['scope'],
              'Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21.0.13.1+2-LTS in all three packaged-JAR processes.',
-             'The recipient uses the actual book receiving control, Escape/Disconnect, and Direct Connection/Join Server controls.',
+             'The recipient uses the actual book receiving control. The fixture opens the real vanilla pause menu via Minecraft.pauseGame(false), then uses Tab/Enter on Disconnect and native Direct Connection/Join Server controls.',
              'The server observes one departure and one new ServerPlayer/TCP connection with the same internal UUID. Only equality booleans leave the fixture.',
              'The production client clears its snapshot while disconnected. Its new post-login snapshot and newly opened book must show OFF and agree with the retained authoritative record.',
              'The other client remains on its original connection and observes recipient absence and return. Zero meal interactions; no refusal matrix rerun.',
@@ -201,6 +211,8 @@ def main():
               'Runtime proofs, native input acknowledgements and original screenshot hashes are in results/ and manifest.json.', '',
               '## Retained evidence', '',
               f'[Complete original beta.6 opt-out bundle]({PRIOR}/index.md), run {REUSE_RUN}, all 256 files retained byte-for-byte without rerunning.',
+              'First reconnect attempt 46994845321 stopped before departure because its hosted Escape callback did not open PauseScreen. Original incomplete results and its original OFF capture remain under rejoin-menu-entry-failure/.',
+              'The shared prior-beta6-optout subtree is stored once at ../prior-beta6-optout relative to that failed-attempt folder. This continuation changes only pause-menu entry in the fixture, not production or connection handling.',
               'Nested meal, cookbook, narration, headless and failed-attempt originals keep their source run/JAR identities and scope. No headless result is represented by a screenshot.', '',
               '## Scope limits', '']
     lines += ['- ' + gap for gap in manifest['gaps']]

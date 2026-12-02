@@ -532,10 +532,14 @@ public final class ConnectedClient {
             snapshotBeforeDisconnect = field("latest");
             require(!latest().getAsJsonObject("player").get("allowFeeding").getAsBoolean(),
                     "Recipient must already have the server-acknowledged opt-out");
-            nativeKey(minecraft, GLFW.GLFW_KEY_ESCAPE);
+            // The hosted Escape callback did not open the pause menu in the first
+            // attempt. Enter the real vanilla menu, then use its actual Disconnect
+            // control; never invoke a disconnect/login handler or create a screen.
+            minecraft.pauseGame(false);
+            facts.addProperty("pauseMenuEntryPoint", "Minecraft.pauseGame(false)");
             advance(1);
         } else if (step == 1 && elapsed(300)) {
-            require(screenName(minecraft).equals("PauseScreen"), "Escape must open the native pause menu");
+            require(screenName(minecraft).equals("PauseScreen"), "Vanilla pause entry point must open the native menu");
             expectedDisconnected = true;
             activate(minecraft.screen, "Disconnect");
             facts.addProperty("disconnectControl", "Disconnect");
@@ -648,14 +652,6 @@ public final class ConnectedClient {
 
     private static String screenName(Minecraft minecraft) {
         return minecraft.screen == null ? "world" : minecraft.screen.getClass().getSimpleName();
-    }
-
-    private static void nativeKey(Minecraft minecraft, int key) throws Exception {
-        Method handler = minecraft.keyboardHandler.getClass().getDeclaredMethod("keyPress", long.class,
-                int.class, int.class, int.class, int.class);
-        handler.setAccessible(true);
-        handler.invoke(minecraft.keyboardHandler, minecraft.getWindow().getWindow(), key, 0, GLFW.GLFW_PRESS, 0);
-        handler.invoke(minecraft.keyboardHandler, minecraft.getWindow().getWindow(), key, 0, GLFW.GLFW_RELEASE, 0);
     }
 
     private static Connection actualClientConnection(Minecraft minecraft) throws Exception {

@@ -9,6 +9,12 @@ meal and cookbook evidence and explicitly labeled failed-attempt diagnostics.
 Reuse all originals unchanged; no meals, refusal matrix or cookbook rerun.
 Reconciliation of that bundle found no equivalent exact-beta.6 reconnect case.
 
+First reconnect attempt 46994845321 (2732f0c57202ef242f67d98cd51193a75cdfcd1b)
+compiled and passed native opt-out, then stopped before disconnecting because
+the hosted Escape callback did not open PauseScreen. Correct only the fixture
+menu-entry step. Retain all 12 original attempt files, including the OFF capture,
+with failed/incomplete status and unchanged provenance; do not repeat any meals.
+
 Use marker `[recipient-rejoin-beta6]` on the existing authorized isolated branch
 and the same free standard Ubuntu 24.04 two-client dedicated-server fixture.
 Reuse the production JAR without rebuilding: NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar,
@@ -17,8 +23,10 @@ Production source a204225a735dfd34856cd4ecf87abc679a27674a / run 46939868842.
 Keep Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21.0.13.1+2-LTS and existing
 approved pins, packaged runtime checks and the production compilation guard.
 
-Recipient uses J/Tab/Enter to turn Accept food OFF, Escape/Disconnect to leave,
-then the native Direct Connection field and Join Server button to return.
+Recipient uses J/Tab/Enter to turn Accept food OFF. The fixture opens the actual
+vanilla pause menu through Minecraft.pauseGame(false), then activates its real
+Disconnect control with Tab/Enter and uses the native Direct Connection field
+and Join Server button to return.
 Require the old real connection to close, exactly one server departure, exactly
 one new ServerPlayer/TCP connection with the same internal identity, cleared
 production client snapshot while disconnected, and a fresh received OFF snapshot

@@ -14,6 +14,11 @@ DEST = ROOT / 'build/connected-inputs'
 REUSE_RUN = 46991789010
 REUSE_COMMIT = '59dfdf6cb709f0706f0b2e7ed2f4b6d2c0df40fa'
 PRIOR = 'prior-beta6-optout'
+FAILURE_RUN = 46994845321
+FAILURE_COMMIT = '2732f0c57202ef242f67d98cd51193a75cdfcd1b'
+FAILURE_DIR = 'rejoin-menu-entry-failure'
+FAILURE_ARTIFACT = 15665972588
+FAILURE_SHA = '1d70d2761e87ecbc6629c092cb4e183e25ea32757d319ab56b4f8617ec5d6310'
 ARTIFACTS = [
     (15664643551, 'NomNomUwU-test-jar', '2278a3fa6ccc25832864e6da60e159e581bf9f1276c174d6b4fa09802351af0b', 'source-jar'),
     (15664449004, 'NomNomUwU-evidence', '147c7f96c103fcd8057c57f1daac40c24d1615f283a0a0ed4b63f1ed25ae23dd', PRIOR),
@@ -55,6 +60,8 @@ def verify():
             and source['reused_without_rebuild'], 'BETA6_PRODUCTION_SOURCE_MISMATCH')
     for name, digest in record['prior_files'].items():
         require(sha(DEST / PRIOR / name) == digest, 'RETAINED_ORIGINAL_EVIDENCE_CHANGED')
+    for name, digest in record['prior_attempt']['files'].items():
+        require(sha(DEST / FAILURE_DIR / name) == digest, 'FIRST_REJOIN_ATTEMPT_CHANGED')
     require(reconcile(DEST / PRIOR) == record['reconciliation'], 'REJOIN_RECONCILIATION_CHANGED')
     return record
 
@@ -84,13 +91,39 @@ def fetch():
             and manifest['production_jar']['sha256'] == SHA, 'EXACT_BETA6_OPTOUT_EVIDENCE_MISMATCH')
     files = {str(p.relative_to(previous)): sha(p) for p in sorted(previous.rglob('*')) if p.is_file()}
     require(len(files) == 256, 'COMPLETE_PREVIOUS_EVIDENCE_REQUIRED')
+    failed_run = request(f'actions/runs/{FAILURE_RUN}')
+    require(failed_run['head_sha'] == FAILURE_COMMIT and failed_run['status'] == 'completed'
+            and failed_run['conclusion'] == 'failure', 'KNOWN_MENU_ENTRY_FAILURE_RUN_REQUIRED')
+    failed_meta = request(f'actions/artifacts/{FAILURE_ARTIFACT}')
+    require(failed_meta['name'] == 'NomNomUwU-evidence' and not failed_meta['expired']
+            and failed_meta['workflow_run']['id'] == FAILURE_RUN, 'FAILED_REJOIN_ARTIFACT_MISMATCH')
+    raw = request(f'actions/artifacts/{FAILURE_ARTIFACT}/zip', binary=True)
+    require(hashlib.sha256(raw).hexdigest() == FAILURE_SHA, 'FAILED_REJOIN_ARCHIVE_CHANGED')
+    failed = DEST / FAILURE_DIR
+    extract(raw, failed)
+    failure = json.loads((failed / 'results/failure-b.json').read_text())
+    failed_server = json.loads((failed / 'results/server-result.json').read_text())
+    require(failure['action'] == 'native_disconnect' and failure['commandId'] == 2 and failure['step'] == 1
+            and failure['reason'] == 'IllegalStateException: Escape must open the native pause menu'
+            and failed_server['rejoin']['recipient_departures'] == 0
+            and failed_server['rejoin']['recipient_rejoins'] == 0
+            and failed_server['real_network_interactions'] == 0,
+            'UNEXPECTED_REJOIN_FAILURE_REQUIRES_REVIEW')
+    failed_files = {str(p.relative_to(failed)): sha(p) for p in sorted(failed.rglob('*'))
+                    if p.is_file() and not str(p.relative_to(failed)).startswith(PRIOR + '/')}
+    require(len(failed_files) == 12, 'COMPLETE_FIRST_REJOIN_ATTEMPT_REQUIRED')
     record = {'repository': REPO, 'commit': os.environ['GITHUB_SHA'], 'run_id': os.environ['GITHUB_RUN_ID'],
               'rebuilt': False, 'production_jar': {'file': JAR, 'version': '0.1.0-beta.6', 'bytes': BYTES, 'sha256': SHA},
               'production_source': {'repository': REPO, 'commit': SOURCE_COMMIT, 'run_id': str(SOURCE_RUN),
                                     'reused_without_rebuild': True},
               'artifacts': artifacts, 'reconciliation': reconcile(previous), 'prior_files': files,
               'prior_evidence': {'directory': PRIOR, 'run_id': str(REUSE_RUN), 'commit': REUSE_COMMIT, 'rerun': False},
-              'scope': 'One native recipient opt-out, normal Disconnect, same-identity native Join Server and fresh agreeing OFF book; observer remains connected. No meal attempt.',
+              'prior_attempt': {'run_id': str(FAILURE_RUN), 'commit': FAILURE_COMMIT, 'directory': FAILURE_DIR,
+                                'artifact_id': FAILURE_ARTIFACT, 'archive_sha256': FAILURE_SHA, 'status': 'failure',
+                                'reason': failure['reason'], 'recipient_departures': 0, 'recipient_rejoins': 0,
+                                'files': failed_files, 'shared_retained_subtree': '../' + PRIOR,
+                                'fix': 'Open the actual vanilla pause menu through Minecraft.pauseGame(false), then activate its real Disconnect button with Tab/Enter. No connection-handler invocation or production change.'},
+              'scope': 'One native recipient opt-out; vanilla pause-menu entry point plus native Disconnect; same-identity native Join Server and fresh agreeing OFF book. Observer remains connected; no meal attempt.',
               'emi': {'installed': False, 'reason': 'Exact approved binary/source/checksum unavailable.'}}
     (DEST / 'input-provenance.json').write_text(json.dumps(record, indent=2) + '\n')
     verify()
