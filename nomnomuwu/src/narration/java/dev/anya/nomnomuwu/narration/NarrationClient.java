@@ -27,8 +27,10 @@ import static dev.anya.nomnomuwu.narration.NarrationFiles.*;
 /** Normal game/UI inputs. The observer forwards every native narrator call unchanged. */
 @EventBusSubscriber(modid = "nomnomuwu_narration", value = Dist.CLIENT)
 public final class NarrationClient {
+    private static final boolean INTERRUPTION = Boolean.getBoolean("nomnomuwu.narrationInterruption");
     private static final long START = System.nanoTime();
     private static final JsonArray UTTERANCES = new JsonArray(), CAPTURES = new JsonArray(), COMMANDS = new JsonArray();
+    private static final JsonArray NATIVE_EVENTS = new JsonArray();
     private static final AtomicBoolean CAPTURE_DONE = new AtomicBoolean(true);
     private static boolean ready, finished, captureStarted;
     private static int lastId, step;
@@ -67,11 +69,13 @@ public final class NarrationClient {
                 command = next; facts = new JsonObject(); step = 0;
                 commandStarted = stepStarted = System.nanoTime(); captureStarted = false;
                 segment = command.get("action").getAsString();
-                require(segment.matches("eat|journal|cookbook|recipe|controls|finish"), "UNKNOWN_NARRATION_ACTION");
+                require(segment.matches(INTERRUPTION ? "eat|open-cookbook|close-escape|reopen|close-done|finish"
+                        : "eat|journal|cookbook|recipe|controls|finish"), "UNKNOWN_NARRATION_ACTION");
             }
             require(System.nanoTime() - commandStarted < 60_000_000_000L, "NARRATION_UI_ACTION_TIMEOUT");
             if (segment.equals("eat")) { eat(mc); return; }
             if (segment.equals("finish")) { finish(mc); return; }
+            if (INTERRUPTION) { interruption(mc); return; }
             if (step == 0) {
                 if (segment.equals("journal")) {
                     require(mc.screen == null, "JOURNAL_MUST_OPEN_FROM_WORLD");
@@ -132,6 +136,53 @@ public final class NarrationClient {
         }
     }
 
+    /** Only normal key events may close the screen. This fixture never stops speech itself. */
+    private static void interruption(Minecraft mc) throws Exception {
+        if (step == 0) {
+            facts.addProperty("inputStartedEpochMs", System.currentTimeMillis());
+            if (segment.equals("open-cookbook") || segment.equals("reopen")) {
+                require(mc.screen == null, "BOOK_MUST_REOPEN_FROM_WORLD");
+                key(mc, GLFW.GLFW_KEY_J);
+                advance(1);
+            } else {
+                require(mc.screen instanceof NomJournalScreen, "BOOK_EXPECTED_BEFORE_CLOSE");
+                String before = mc.screen.getNarrationMessage().getString();
+                require(before.contains(segment.equals("close-escape") ? "Cookbook" : "Tried"),
+                        "UNEXPECTED_CHAPTER_BEFORE_CLOSE");
+                if (segment.equals("close-done")) focus(mc, button(mc.screen, "Done"));
+                facts.addProperty("closeKeyEpochMs", System.currentTimeMillis());
+                key(mc, segment.equals("close-escape") ? GLFW.GLFW_KEY_ESCAPE : GLFW.GLFW_KEY_ENTER);
+                facts.addProperty("closeReturnedEpochMs", System.currentTimeMillis());
+                facts.addProperty("entryPoint", segment.equals("close-escape") ? "Escape" : "Tab then Enter on Done");
+                require(mc.screen == null && mc.level != null && mc.getConnection() != null, "CLOSE_DID_NOT_RETURN_TO_CONNECTED_WORLD");
+                advance(3);
+            }
+        } else if (step == 1 && elapsed(300)) {
+            if (!(mc.screen instanceof NomJournalScreen)) return;
+            if (segment.equals("open-cookbook")) {
+                activate(mc, "Cookbook");
+                advance(2);
+            } else advance(2);
+            GLFW.glfwSetCursorPos(mc.getWindow().getWindow(), 40, 40);
+        } else if ((step == 2 || step == 3) && elapsed(400)) {
+            boolean closed = segment.startsWith("close-");
+            require(closed ? mc.screen == null : mc.screen instanceof NomJournalScreen, "INTERRUPTION_SCREEN_STATE_MISMATCH");
+            require(mc.getNarrator().isActive(), "NATIVE_NARRATOR_BECAME_INACTIVE");
+            if (!closed) {
+                String text = mc.screen.getNarrationMessage().getString();
+                require(text.contains(segment.equals("open-cookbook") ? "Cookbook" : "Tried") && text.contains("Bread"),
+                        "EXPECTED_REOPENED_BOOK_CONTENT_MISSING");
+                facts.addProperty("expectedScreenNarration", text);
+            }
+            facts.addProperty("screen", closed ? "world" : "NomJournalScreen");
+            facts.addProperty("networkConnected", true); facts.addProperty("worldOpened", true);
+            facts.addProperty("syntheticSnapshot", false); facts.addProperty("narratorActive", true);
+            facts.addProperty("normalKeyboardEvents", observedKeys);
+            advance(4);
+        }
+        if (step == 4) capture(mc);
+    }
+
     private static void eat(Minecraft mc) throws Exception {
         if (step == 0) {
             if (mc.screen != null) { key(mc, GLFW.GLFW_KEY_ESCAPE); return; }
@@ -166,6 +217,24 @@ public final class NarrationClient {
         Object observer = Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
             JsonObject utterance = null;
             Screen screen = Minecraft.getInstance().screen;
+            JsonObject nativeEvent = null;
+            if (INTERRUPTION && !segment.isBlank() && !segment.equals("eat")
+                    && (method.getName().equals("say") || method.getName().equals("clear"))) {
+                nativeEvent = new JsonObject();
+                nativeEvent.addProperty("phase", segment); nativeEvent.addProperty("method", method.getName());
+                nativeEvent.addProperty("screen", screen == null ? "world" : screen.getClass().getSimpleName());
+                nativeEvent.addProperty("calledAtEpochMs", System.currentTimeMillis());
+                if (method.getName().equals("say")) {
+                    boolean ownBook = screen != null && screen.getClass().getName().startsWith("dev.anya.nomnomuwu.client.");
+                    nativeEvent.addProperty("outsideBook", !ownBook);
+                    if (ownBook && args != null && args.length > 0 && args[0] instanceof String spoken) {
+                        require(spoken.length() <= 8000, "NARRATION_TEXT_EXCEEDS_FIXTURE_LIMIT");
+                        nativeEvent.addProperty("text", spoken);
+                    }
+                    if (args != null && args.length > 1 && args[1] instanceof Boolean interrupt)
+                        nativeEvent.addProperty("interrupt", interrupt);
+                }
+            }
             if (method.getName().equals("say") && args != null && args.length > 0 && args[0] instanceof String spoken
                     && !segment.isBlank() && screen != null && screen.getClass().getName().startsWith("dev.anya.nomnomuwu.client.")) {
                 require(spoken.length() <= 8000, "NARRATION_TEXT_EXCEEDS_FIXTURE_LIMIT");
@@ -176,6 +245,15 @@ public final class NarrationClient {
             }
             try {
                 Object returned = method.invoke(nativeNarrator, args);
+                if (nativeEvent != null) {
+                    nativeEvent.addProperty("forwardedToNative", true);
+                    nativeEvent.addProperty("returnedAtEpochMs", System.currentTimeMillis());
+                    synchronized (NATIVE_EVENTS) {
+                        NATIVE_EVENTS.add(nativeEvent);
+                        JsonObject log = new JsonObject(); log.add("events", NATIVE_EVENTS.deepCopy());
+                        write("native-events.json", log);
+                    }
+                }
                 if (utterance != null) {
                     utterance.addProperty("forwardedToNative", true);
                     utterance.addProperty("returnedAtEpochMs", System.currentTimeMillis());
@@ -193,6 +271,10 @@ public final class NarrationClient {
 
     private static void capture(Minecraft mc) throws Exception {
         String filename = switch (segment) {
+            case "open-cookbook" -> "01-cookbook-before-close.png";
+            case "close-escape" -> "02-world-after-escape.png";
+            case "reopen" -> "03-book-reopened.png";
+            case "close-done" -> "04-world-after-done.png";
             case "journal" -> "01-journal-narration.png";
             case "cookbook" -> "02-cookbook-narration.png";
             case "recipe" -> "03-recipe-narration.png";
@@ -207,7 +289,9 @@ public final class NarrationClient {
                     JsonObject capture = new JsonObject(); capture.addProperty("file", filename);
                     capture.addProperty("segment", segment); capture.addProperty("width", mc.getMainRenderTarget().width);
                     capture.addProperty("height", mc.getMainRenderTarget().height);
-                    capture.addProperty("guiWidth", mc.screen.width); capture.addProperty("guiHeight", mc.screen.height);
+                    capture.addProperty("guiWidth", mc.getWindow().getGuiScaledWidth());
+                    capture.addProperty("guiHeight", mc.getWindow().getGuiScaledHeight());
+                    capture.addProperty("capturedAtEpochMs", System.currentTimeMillis());
                     capture.addProperty("originalUnmodified", true); CAPTURES.add(capture); CAPTURE_DONE.set(true);
                 } catch (Throwable failure) { finished = true; fail("client", failure); }
             }));
@@ -222,9 +306,12 @@ public final class NarrationClient {
         result.addProperty("nativeNarratorActive", mc.getNarrator().isActive());
         result.addProperty("realConnectedClients", 1); result.addProperty("normalKeyboardEvents", observedKeys);
         result.addProperty("productionSpeechCallsMadeByFixture", 0);
+        result.addProperty("nativeClearCallsMadeByFixture", 0);
+        result.addProperty("interruptionMode", INTERRUPTION);
         result.addProperty("twoClientRegressionRerun", false);
         result.add("commands", COMMANDS.deepCopy()); result.add("captures", CAPTURES.deepCopy());
         synchronized (UTTERANCES) { result.add("utterances", UTTERANCES.deepCopy()); }
+        synchronized (NATIVE_EVENTS) { result.add("nativeEvents", NATIVE_EVENTS.deepCopy()); }
         segment = ""; NarrationRuntimeProof.checkpoint("complete"); write("client-result.json", result); finished = true;
     }
     private static void key(Minecraft mc, int key) throws Exception {

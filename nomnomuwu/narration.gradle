@@ -44,6 +44,7 @@ def verifyNarrationRuntime = tasks.register('verifyNarrationRuntime') {
         jvmArgument(role == 'server' ? '-Xmx1024M' : '-Xmx1536M')
         jvmArgument '-XX:ActiveProcessorCount=2'
         systemProperty 'nomnomuwu.narration', 'true'
+        systemProperty 'nomnomuwu.narrationInterruption', System.getenv('NOM_NARRATION_INTERRUPT') ?: 'false'
         systemProperty 'nomnomuwu.narrationRoot', narrationRoot.absolutePath
         systemProperty 'nomnomuwu.narrationRole', role
         systemProperty 'nomnomuwu.expectedJar', narrationProduction.asFile.absolutePath

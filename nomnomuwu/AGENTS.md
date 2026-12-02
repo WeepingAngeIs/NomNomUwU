@@ -1,6 +1,30 @@
 # NomNomUwU verification and screenshot evidence
 
-## Current user-authorized narration-only follow-up
+## Current user-authorized narration close/reopen follow-up
+
+Work solo on the existing isolated branch with marker `[narration-interruption]`.
+Reuse the unchanged beta.4 production JAR and complete green narration evidence
+from run `46853241878`, harness commit `a1dfab38e8ccb782f5d0ed72c425dd8dde673a00`.
+Preserve its nested 38-step/27-capture two-client results and all original files.
+Do not rerun those passing batches or rebuild production for this check.
+
+Exercise ordinary J/Tab/Enter/Escape inputs in the same disposable connected
+fixture. Close the cookbook with Escape while native speech is audibly active,
+prove a quiet interval, reopen, and close with the Done button during speech.
+Capture one uninterrupted original PCM WAV and original Minecraft screenshots.
+The observer may forward/log native calls but must never directly stop, clear,
+mute or replace speech. Require real post-close silence, the normal game's native
+queue-clear calls, and no queued narration while closed. Record the actual stop
+latency and the allowed one-second settling bound, followed by at least three
+seconds of silent PCM. This scope does not certify all chapter-switch patterns.
+
+Use the same exact target, free Ubuntu 24.04 runner, pinned approved flite/audio
+packages and packaged-runtime proofs. Consolidate all evidence in
+`NomNomUwU-evidence`. Leave EMI absent without an exact already-approved binary.
+No production changes, local build/launch, installation, merge, or release are
+needed for this verification scope. Stop at any denied branch upload.
+
+## Completed native narration availability smoke
 
 Reuse the unchanged beta.4 JAR from commit `1580f7e2c94e42e3b39373f05bcdbb8ae94f117d`,
 run `46835293160`: 131,039 bytes, SHA-256
