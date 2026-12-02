@@ -1,0 +1,577 @@
+package dev.anya.nomnomuwu.connected;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.anya.nomnomuwu.client.NomClient;
+import dev.anya.nomnomuwu.client.NomJournalScreen;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderNameTagEvent;
+import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * Hosted-only driver for a real connected client. Files coordinate the fixture;
+ * feeding and book actions still enter through Minecraft key bindings and UI.
+ * No production handler, discovery setter or synthetic snapshot is invoked.
+ */
+@EventBusSubscriber(modid = "nomnomuwu_connected", value = Dist.CLIENT)
+public final class ConnectedClient {
+    private static final String ROLE = System.getProperty("nomnomuwu.connectedRole", "");
+    private static final boolean ENABLED = ROLE.equals("a") || ROLE.equals("b");
+    private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot", "."));
+    private static final String NAME = ROLE.equals("a") ? "NomFixtureA" : "NomFixtureB";
+    private static final String OTHER = ROLE.equals("a") ? "NomFixtureB" : "NomFixtureA";
+    private static final long STARTED = System.nanoTime();
+    private static final AtomicBoolean CAPTURE_DONE = new AtomicBoolean(true);
+    private static final JsonArray COMMANDS = new JsonArray();
+    private static final JsonArray CAPTURES = new JsonArray();
+    private static final Map<String, Boolean> CHECKS = new LinkedHashMap<>();
+    private static boolean ready;
+    private static boolean finished;
+    private static boolean optionsSet;
+    private static JsonObject command;
+    private static JsonObject facts;
+    private static int lastId = -1;
+    private static int step;
+    private static int clicks;
+    private static long commandStarted;
+    private static long stepStarted;
+    private static long lastOpenAttempt;
+    private static int targetNameTagFrames;
+    private static String observedTarget = OTHER;
+    private static long idleStarted = STARTED;
+    private static boolean captureStarted;
+
+    private ConnectedClient() {}
+
+    @SubscribeEvent
+    public static void nameTag(RenderNameTagEvent event) {
+        if (ENABLED && !finished && event.getEntity() instanceof Player player
+                && player.getGameProfile().getName().equals(observedTarget)) targetNameTagFrames++;
+    }
+
+    @SubscribeEvent
+    public static void render(RenderFrameEvent.Post event) {
+        if (!ENABLED || finished) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        try {
+            if (!optionsSet && minecraft.options != null) {
+                minecraft.options.pauseOnLostFocus = false;
+                minecraft.options.guiScale().set(2);
+                minecraft.options.framerateLimit().set(40);
+                minecraft.resizeDisplay();
+                optionsSet = true;
+            }
+            if (!ready) {
+                require(System.nanoTime() - STARTED < 180_000_000_000L, "Connected client startup timed out");
+                if (minecraft.level == null || minecraft.player == null || minecraft.getConnection() == null
+                        || minecraft.getOverlay() != null || player(minecraft, OTHER) == null) return;
+                require(!minecraft.hasSingleplayerServer(), "Connected fixture must use a separate dedicated server");
+                require(minecraft.player.getGameProfile().getName().equals(NAME), "Wrong disposable client role");
+                require(minecraft.level.players().size() == 2, "Expected exactly two connected disposable players");
+                ConnectedRuntimeProof.checkpoint("client-ready");
+                JsonObject state = new JsonObject();
+                state.addProperty("role", ROLE);
+                state.addProperty("ready", true);
+                state.addProperty("worldOpened", true);
+                state.addProperty("networkConnected", true);
+                state.addProperty("integratedServer", false);
+                state.addProperty("visiblePlayers", minecraft.level.players().size());
+                atomic(ROOT.resolve("ready-" + ROLE + ".json"), state);
+                ready = true;
+                idleStarted = System.nanoTime();
+                CHECKS.put("realDedicatedConnection", true);
+                CHECKS.put("twoPlayersVisible", true);
+            }
+            require(minecraft.level != null && minecraft.player != null && minecraft.getConnection() != null,
+                    "Client disconnected before completion");
+            if (command == null) {
+                require(System.nanoTime() - idleStarted < 240_000_000_000L, "Connected client command wait timed out");
+                Path next = ROOT.resolve("command-" + ROLE + ".json");
+                if (!Files.isRegularFile(next)) return;
+                JsonObject received = JsonParser.parseString(Files.readString(next)).getAsJsonObject();
+                int id = received.get("id").getAsInt();
+                if (id <= lastId) return;
+                require(id >= 0, "Invalid fixture command ID");
+                command = received;
+                facts = new JsonObject();
+                facts.addProperty("worldOpened", true);
+                facts.addProperty("networkConnected", true);
+                facts.addProperty("syntheticSnapshot", false);
+                facts.addProperty("inputPath", "Minecraft key binding / screen keyboard navigation");
+                commandStarted = stepStarted = System.nanoTime();
+                step = 0;
+                clicks = 0;
+                captureStarted = false;
+                observedTarget = text(command, "target", OTHER);
+                targetNameTagFrames = 0;
+            }
+            require(System.nanoTime() - commandStarted < 35_000_000_000L,
+                    "Connected client command timed out: " + text(command, "action", "unknown") + " step " + step);
+            switch (text(command, "action", "")) {
+                case "interact" -> interact(minecraft);
+                case "capture_world" -> captureWorld(minecraft);
+                case "open_journal" -> openJournal(minecraft);
+                case "journal_tab" -> journalTab(minecraft);
+                case "toggle_feeding" -> toggleFeeding(minecraft);
+                case "toggle_hunger" -> toggleHunger(minecraft);
+                case "recipe" -> recipe(minecraft);
+                case "close_screen" -> closeScreen(minecraft);
+                case "finish" -> finish(minecraft);
+                default -> throw new IllegalStateException("Unknown connected client action");
+            }
+        } catch (Throwable failure) {
+            fail(minecraft, failure);
+        }
+    }
+
+    private static void interact(Minecraft minecraft) throws Exception {
+        Player target = requiredPlayer(minecraft);
+        boolean sneak = flag(command, "sneak", false);
+        int wantedClicks = number(command, "clicks", 1);
+        require(wantedClicks >= 1 && wantedClicks <= 2, "Interaction count outside fixture bounds");
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            setKey(minecraft.options.keyShift, sneak);
+            KeyMapping.click(minecraft.options.keyHotbarSlots[0].getKey());
+            advance(1);
+        }
+        aim(minecraft, target, false);
+        if (step == 1 && elapsed(500)) {
+            if (!hit(minecraft, target) || minecraft.player.isShiftKeyDown() != sneak) return;
+            require(minecraft.screen == null, "Interaction requires the in-world user entry point");
+            require(!minecraft.player.getMainHandItem().isEmpty(), "Fixture food did not reach the client hand");
+            facts.addProperty("actualNaturalRaycast", true);
+            facts.addProperty("sneakState", minecraft.player.isShiftKeyDown());
+            KeyMapping.click(minecraft.options.keyUse.getKey());
+            clicks++;
+            CHECKS.put("normalUseKeyEntryPoint", true);
+            advance(2);
+        } else if (step == 2 && elapsed(300)) {
+            if (clicks < wantedClicks) {
+                require(hit(minecraft, target), "Second interaction lost the naturally raycast target");
+                KeyMapping.click(minecraft.options.keyUse.getKey());
+                clicks++;
+                advance(2);
+                return;
+            }
+            setKey(minecraft.options.keyShift, false);
+            facts.addProperty("useClicksIssued", clicks);
+            advance(3);
+        } else if (step == 3 && elapsed(400)) {
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void captureWorld(Minecraft minecraft) throws Exception {
+        Player target = requiredPlayer(minecraft);
+        boolean away = flag(command, "aimAway", false);
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            setKey(minecraft.options.keyShift, false);
+            advance(1);
+        }
+        aim(minecraft, target, away);
+        if (step == 1 && elapsed(1500)) {
+            JsonObject hunger = hungerEvidence(minecraft, target);
+            boolean expected = flag(command, "expectHunger", true);
+            require(hunger.get("cacheFresh").getAsBoolean(), "Nearby hunger snapshot is stale or absent");
+            require(hunger.get("cacheContainsTarget").getAsBoolean(), "Nearby hunger snapshot lacks the other player");
+            require(hunger.get("eligibleForBar").getAsBoolean() == expected, "Nearby hunger visibility differs from expected state");
+            if (expected) require(targetNameTagFrames > 0, "No name-tag render event observed for nearby player");
+            hunger.addProperty("nameTagRenderFrames", targetNameTagFrames);
+            hunger.addProperty("pixelProof", "original screenshot requires visual inspection");
+            facts.add("hunger", hunger);
+            CHECKS.put(expected ? "targetedHungerInputsObserved" : "hiddenHungerInputsObserved", true);
+            advance(2);
+        }
+        if (step == 2) completeWithCapture(minecraft);
+    }
+
+    private static void openJournal(Minecraft minecraft) throws Exception {
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            pressJournal();
+            advance(1);
+        } else if (step == 1 && minecraft.screen instanceof NomJournalScreen && settled(minecraft.screen)) {
+            CHECKS.put("journalOpenedWithJ", true);
+            addSnapshotFacts();
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void journalTab(Minecraft minecraft) throws Exception {
+        if (step == 0) {
+            if (!ensureJournal(minecraft)) return;
+            activate(minecraft.screen, text(command, "label", "Tried"));
+            advance(1);
+        } else if (step == 1 && settled(minecraft.screen)) {
+            require(minecraft.screen instanceof NomJournalScreen, "Tab navigation left the journal");
+            addSnapshotFacts();
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void toggleFeeding(Minecraft minecraft) throws Exception {
+        boolean allow = flag(command, "allow", true);
+        String desired = "Accept food: " + (allow ? "ON" : "OFF");
+        if (step == 0) {
+            if (!ensureJournal(minecraft)) return;
+            activate(minecraft.screen, "Together");
+            advance(1);
+        } else if (step == 1 && settled(minecraft.screen)) {
+            if (findButton(minecraft.screen, desired) == null)
+                activate(minecraft.screen, "Accept food: " + (allow ? "OFF" : "ON"));
+            advance(2);
+        } else if (step == 2 && elapsed(350)) {
+            if (findButton(minecraft.screen, desired) == null) return;
+            JsonObject snapshot = latest();
+            if (!snapshot.has("player") || snapshot.getAsJsonObject("player").get("allowFeeding").getAsBoolean() != allow) return;
+            facts.addProperty("serverAcknowledgedAllowFeeding", allow);
+            CHECKS.put("feedingOptOutThroughBook", true);
+            addSnapshotFacts();
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void toggleHunger(Minecraft minecraft) throws Exception {
+        boolean shown = flag(command, "shown", true);
+        String desired = "Hunger bars: " + (shown ? "shown" : "hidden");
+        if (step == 0) {
+            if (!ensureJournal(minecraft)) return;
+            if (findButton(minecraft.screen, desired) == null)
+                activate(minecraft.screen, "Hunger bars: " + (shown ? "hidden" : "shown"));
+            advance(1);
+        } else if (step == 1 && elapsed(350)) {
+            require(findButton(minecraft.screen, desired) != null, "Hunger visibility button did not update");
+            facts.addProperty("localHungerShown", shown);
+            CHECKS.put("localHungerControlThroughBook", true);
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void recipe(Minecraft minecraft) throws Exception {
+        String name = text(command, "name", "Bread");
+        if (step == 0) {
+            if (!ensureJournal(minecraft)) return;
+            activate(minecraft.screen, "Cookbook");
+            advance(1);
+        } else if (step == 1 && settled(minecraft.screen)) {
+            EditBox search = minecraft.screen.children().stream().filter(EditBox.class::isInstance)
+                    .map(EditBox.class::cast).filter(box -> box.active && box.visible).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Missing cookbook search field"));
+            focus(minecraft.screen, search);
+            for (int index = search.getValue().length(); index > 0; index--)
+                minecraft.screen.keyPressed(GLFW.GLFW_KEY_BACKSPACE, 0, 0);
+            for (char character : name.toCharArray())
+                require(minecraft.screen.charTyped(character, 0), "Cookbook search rejected keyboard text");
+            advance(2);
+        } else if (step == 2 && elapsed(350)) {
+            activate(minecraft.screen, name);
+            advance(3);
+        } else if (step == 3 && elapsed(500)) {
+            require(minecraft.screen != null && minecraft.screen.getClass().getSimpleName().equals("NomRecipeScreen"),
+                    "Revealed cookbook recipe did not open through keyboard activation");
+            require(minecraft.screen.getTitle().getString().equals(name), "Wrong revealed recipe opened");
+            Button absentEmi = findButton(minecraft.screen, "EMI not installed");
+            require(absentEmi != null && !absentEmi.active, "Expected truthful unavailable EMI control");
+            facts.addProperty("recipeTitle", name);
+            facts.addProperty("installedEmiTested", false);
+            facts.addProperty("emiReason", "Exact approved dependency identity unavailable");
+            CHECKS.put("revealedRecipeOpenedThroughCookbook", true);
+            CHECKS.put("absentEmiControlDisabled", true);
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void closeScreen(Minecraft minecraft) throws Exception {
+        if (!closeAllScreens(minecraft)) return;
+        setKey(minecraft.options.keyShift, false);
+        acknowledge(minecraft);
+    }
+
+    private static void finish(Minecraft minecraft) throws Exception {
+        ConnectedRuntimeProof.checkpoint("complete");
+        facts.addProperty("completed", true);
+        acknowledge(minecraft);
+        writeResult(true);
+        finished = true;
+        System.out.println("NOMNOMUWU_CONNECTED_CLIENT_PASS role=" + ROLE + " captures=" + CAPTURES.size());
+        // Keep both genuine network connections alive until the supervisor has
+        // collected all three completed results and terminates disposable JVMs.
+    }
+
+    private static boolean ensureJournal(Minecraft minecraft) {
+        if (minecraft.screen instanceof NomJournalScreen) return true;
+        if (!closeAllScreens(minecraft)) return false;
+        if (System.nanoTime() - lastOpenAttempt > 500_000_000L) pressJournal();
+        return false;
+    }
+
+    private static void pressJournal() {
+        KeyMapping.click(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_J));
+        lastOpenAttempt = System.nanoTime();
+    }
+
+    private static boolean closeAllScreens(Minecraft minecraft) {
+        if (minecraft.screen == null) return true;
+        minecraft.screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+        return false;
+    }
+
+    private static void aim(Minecraft minecraft, Player target, boolean away) {
+        Vec3 from = minecraft.player.getEyePosition();
+        // Aim within the upper torso. At two blocks this also leaves the actual
+        // overhead hunger bar inside the framebuffer instead of above its edge.
+        Vec3 destination = target.position().add(0, target.getBbHeight() * 0.85, 0);
+        Vec3 direction = destination.subtract(from);
+        double horizontal = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        float yaw = (float) (Math.toDegrees(Math.atan2(direction.z, direction.x)) - 90.0 + (away ? 100 : 0));
+        float pitch = (float) -Math.toDegrees(Math.atan2(direction.y, horizontal));
+        minecraft.player.setYRot(yaw);
+        minecraft.player.setXRot(pitch);
+        minecraft.player.yRotO = yaw;
+        minecraft.player.xRotO = pitch;
+    }
+
+    private static boolean hit(Minecraft minecraft, Player target) {
+        return minecraft.hitResult instanceof EntityHitResult hit && hit.getEntity() == target;
+    }
+
+    private static Player player(Minecraft minecraft, String name) {
+        if (minecraft.level == null) return null;
+        return minecraft.level.players().stream().filter(player -> player.getGameProfile().getName().equals(name))
+                .findFirst().orElse(null);
+    }
+
+    private static Player requiredPlayer(Minecraft minecraft) {
+        Player target = player(minecraft, observedTarget);
+        require(target != null && target != minecraft.player, "Other real connected player not present");
+        return target;
+    }
+
+    private static JsonObject hungerEvidence(Minecraft minecraft, Player target) throws Exception {
+        Map<?, ?> cache = (Map<?, ?>) field("HUNGER");
+        Object hunger = cache.get(target.getId());
+        double range = (double) field("hungerRange");
+        String visibility = (String) field("hungerVisibility");
+        boolean localShown = (boolean) field("showHunger");
+        boolean fresh = System.nanoTime() - (long) field("hungerUpdated") <= 4_000_000_000L;
+        boolean targeted = hit(minecraft, target);
+        boolean inRange = minecraft.player.distanceToSqr(target) <= range * range;
+        boolean lineOfSight = minecraft.player.hasLineOfSight(target);
+        boolean eligible = !minecraft.options.hideGui && localShown && !visibility.equals("off")
+                && !target.isSpectator() && !target.isInvisibleTo(minecraft.player) && !target.isCrouching()
+                && inRange && lineOfSight && fresh && hunger != null
+                && (!visibility.equals("targeted") || targeted);
+        JsonObject result = new JsonObject();
+        result.addProperty("cacheFresh", fresh);
+        result.addProperty("cacheContainsTarget", hunger != null);
+        result.addProperty("targeted", targeted);
+        result.addProperty("inRange", inRange);
+        result.addProperty("lineOfSight", lineOfSight);
+        result.addProperty("localShown", localShown);
+        result.addProperty("visibility", visibility);
+        result.addProperty("range", range);
+        result.addProperty("eligibleForBar", eligible);
+        if (hunger != null) {
+            Method value = hunger.getClass().getDeclaredMethod("value");
+            Method max = hunger.getClass().getDeclaredMethod("max");
+            value.setAccessible(true);
+            max.setAccessible(true);
+            result.addProperty("value", ((Number) value.invoke(hunger)).intValue());
+            result.addProperty("max", ((Number) max.invoke(hunger)).intValue());
+        }
+        return result;
+    }
+
+    private static Object field(String name) throws Exception {
+        Field field = NomClient.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(null);
+    }
+
+    private static JsonObject latest() throws Exception { return ((JsonObject) field("latest")).deepCopy(); }
+
+    private static void addSnapshotFacts() throws Exception {
+        JsonObject snapshot = latest();
+        if (!snapshot.has("player")) return;
+        JsonObject source = snapshot.getAsJsonObject("player");
+        JsonObject safe = new JsonObject();
+        for (String key : new String[] {"allowFeeding", "triedCount", "eligibleCount", "progressCount",
+                "earnedHearts", "nextMilestone", "feeds", "sharedMeals"})
+            if (source.has(key)) safe.add(key, source.get(key).deepCopy());
+        facts.add("serverSnapshot", safe);
+        if (snapshot.has("lockedRecipes")) facts.add("lockedRecipes", snapshot.get("lockedRecipes").deepCopy());
+        if (snapshot.has("recipes")) facts.addProperty("revealedRecipes", snapshot.getAsJsonArray("recipes").size());
+    }
+
+    private static Button findButton(Screen screen, String label) {
+        if (screen == null) return null;
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> button.visible && button.getMessage().getString().equals(label)).findFirst().orElse(null);
+    }
+
+    private static void focus(Screen screen, AbstractWidget target) {
+        require(target != null && target.visible && target.active, "Cannot focus missing or disabled control");
+        for (int index = 0; index < 100 && screen.getFocused() != target; index++)
+            screen.keyPressed(GLFW.GLFW_KEY_TAB, 0, 0);
+        require(screen.getFocused() == target && target.isFocused(), "Tab navigation failed to reach control");
+        CHECKS.put("keyboardTabFocus", true);
+    }
+
+    private static void activate(Screen screen, String label) {
+        Button target = findButton(screen, label);
+        require(target != null, "Missing actual book control: " + label);
+        focus(screen, target);
+        require(screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0), "Book control rejected keyboard activation");
+        CHECKS.put("keyboardButtonActivation", true);
+    }
+
+    private static void setKey(KeyMapping key, boolean down) { KeyMapping.set(key.getKey(), down); }
+    private static void advance(int next) { step = next; stepStarted = System.nanoTime(); }
+    private static boolean elapsed(long milliseconds) { return System.nanoTime() - stepStarted >= milliseconds * 1_000_000L; }
+    private static boolean settled(Screen screen) {
+        return elapsed(500) && (!(screen instanceof NomJournalScreen journal) || !journal.pageTurnActive());
+    }
+
+    private static void completeWithCapture(Minecraft minecraft) throws Exception {
+        String filename = text(command, "capture", "");
+        if (filename.isEmpty()) { acknowledge(minecraft); return; }
+        if (!captureStarted) {
+            require(filename.matches("[a-z0-9][a-z0-9-]{1,100}\\.png"), "Unsafe fixture capture filename");
+            Path screenshot = minecraft.gameDirectory.toPath().resolve("screenshots").resolve(filename);
+            Files.createDirectories(screenshot.getParent());
+            Files.deleteIfExists(screenshot);
+            JsonObject detail = new JsonObject();
+            detail.addProperty("role", ROLE);
+            detail.addProperty("commandId", command.get("id").getAsInt());
+            detail.addProperty("action", text(command, "action", ""));
+            detail.addProperty("filename", filename);
+            detail.addProperty("framebufferWidth", minecraft.getMainRenderTarget().width);
+            detail.addProperty("framebufferHeight", minecraft.getMainRenderTarget().height);
+            detail.addProperty("guiWidth", minecraft.getWindow().getGuiScaledWidth());
+            detail.addProperty("guiHeight", minecraft.getWindow().getGuiScaledHeight());
+            detail.addProperty("worldOpened", true);
+            detail.addProperty("networkConnected", true);
+            detail.addProperty("syntheticSnapshot", false);
+            detail.addProperty("screen", minecraft.screen == null ? "world" : minecraft.screen.getClass().getSimpleName());
+            detail.addProperty("reducedMotion", NomClient.reducedMotion());
+            if (minecraft.screen != null && minecraft.screen.getFocused() instanceof AbstractWidget focused)
+                detail.addProperty("focusedLabel", focused.getMessage().getString());
+            CAPTURE_DONE.set(false);
+            captureStarted = true;
+            Screenshot.grab(minecraft.gameDirectory, filename, minecraft.getMainRenderTarget(), message ->
+                    minecraft.execute(() -> {
+                        try {
+                            require(Files.isRegularFile(screenshot) && Files.size(screenshot) > 0, "Original connected screenshot missing");
+                            ConnectedRuntimeProof.checkpoint("capture:" + filename.replace(".png", ""));
+                            CAPTURES.add(detail);
+                            CAPTURE_DONE.set(true);
+                        } catch (Throwable failure) { fail(minecraft, failure); }
+                    }));
+            return;
+        }
+        if (CAPTURE_DONE.get()) {
+            facts.addProperty("capture", filename);
+            acknowledge(minecraft);
+        }
+    }
+
+    private static void acknowledge(Minecraft minecraft) throws IOException {
+        JsonObject ack = new JsonObject();
+        ack.addProperty("role", ROLE);
+        ack.addProperty("id", command.get("id").getAsInt());
+        ack.addProperty("action", text(command, "action", ""));
+        ack.addProperty("ok", true);
+        ack.add("facts", facts.deepCopy());
+        COMMANDS.add(ack.deepCopy());
+        atomic(ROOT.resolve("ack-" + ROLE + ".json"), ack);
+        lastId = command.get("id").getAsInt();
+        command = null;
+        idleStarted = System.nanoTime();
+        writeResult(false);
+    }
+
+    private static void writeResult(boolean passed) throws IOException {
+        JsonObject result = new JsonObject();
+        result.addProperty("suite", "connected-clients-v1");
+        result.addProperty("role", ROLE);
+        result.addProperty("passed", passed);
+        result.addProperty("status", passed ? "passed" : finished ? "failed" : "running");
+        result.addProperty("ready", ready);
+        result.addProperty("worldOpened", ready);
+        result.addProperty("syntheticSnapshot", false);
+        result.addProperty("installedEmiTested", false);
+        JsonObject checks = new JsonObject();
+        CHECKS.forEach(checks::addProperty);
+        result.add("checks", checks);
+        result.add("commands", COMMANDS.deepCopy());
+        result.add("captureDetails", CAPTURES.deepCopy());
+        atomic(ROOT.resolve("client-" + ROLE + "-result.json"), result);
+    }
+
+    private static void atomic(Path destination, JsonObject value) throws IOException {
+        Files.createDirectories(destination.getParent());
+        Path temporary = destination.resolveSibling(destination.getFileName() + ".tmp");
+        Files.writeString(temporary, value.toString() + "\n");
+        Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    private static String text(JsonObject object, String key, String fallback) {
+        return object.has(key) ? object.get(key).getAsString() : fallback;
+    }
+    private static int number(JsonObject object, String key, int fallback) {
+        return object.has(key) ? object.get(key).getAsInt() : fallback;
+    }
+    private static boolean flag(JsonObject object, String key, boolean fallback) {
+        return object.has(key) ? object.get(key).getAsBoolean() : fallback;
+    }
+    private static void require(boolean value, String message) { if (!value) throw new IllegalStateException(message); }
+
+    private static void fail(Minecraft minecraft, Throwable failure) {
+        if (finished) return;
+        finished = true;
+        if (minecraft.options != null) {
+            setKey(minecraft.options.keyShift, false);
+            setKey(minecraft.options.keyUse, false);
+        }
+        System.err.println("NOMNOMUWU_CONNECTED_CLIENT_FAIL role=" + ROLE + " step=" + step + " " + failure);
+        failure.printStackTrace();
+        try {
+            JsonObject result = new JsonObject();
+            result.addProperty("role", ROLE);
+            result.addProperty("ok", false);
+            result.addProperty("commandId", command == null ? -1 : command.get("id").getAsInt());
+            result.addProperty("action", command == null ? "startup" : text(command, "action", "unknown"));
+            result.addProperty("step", step);
+            result.addProperty("reason", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+            atomic(ROOT.resolve("failure-" + ROLE + ".json"), result);
+            writeResult(false);
+        } catch (IOException ignored) { /* Process failure still makes the hosted check fail. */ }
+        System.exit(1);
+    }
+}

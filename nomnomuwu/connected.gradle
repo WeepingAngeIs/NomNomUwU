@@ -1,0 +1,95 @@
+// Hosted connected-client verification consumes the already-delivered beta.3 bytes.
+// It compiles only a separate fixture mod. No production rebuild is part of this batch.
+def verifiedBeta3 = file('build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.3.jar')
+def connectedRoot = file('run-connected/shared')
+sourceSets {
+    connected {}
+    connectedRuntime {
+        java.setSrcDirs([])
+        resources.setSrcDirs([])
+    }
+}
+sourceSets.connectedRuntime.runtimeClasspath = configurations.connectedRuntimeRuntimeClasspath
+neoForge.addModdingDependenciesTo sourceSets.connected
+neoForge.addModdingDependenciesTo sourceSets.connectedRuntime
+
+def connectedFixtureJar = tasks.register('connectedFixtureJar', Jar) {
+    group = 'verification'
+    description = 'Packages the disposable two-client driver, separate from the unchanged beta.3 JAR.'
+    archiveBaseName = 'NomNomUwU-connected-fixtures'
+    destinationDirectory = layout.buildDirectory.dir('connected-fixtures')
+    from sourceSets.connected.output
+    manifest { attributes 'Implementation-Title': 'NomNomUwU disposable connected-client fixtures',
+            'Implementation-Version': project.version }
+}
+dependencies {
+    connectedImplementation files(verifiedBeta3)
+    connectedRuntimeRuntimeOnly files(verifiedBeta3, connectedFixtureJar.flatMap { it.archiveFile })
+}
+
+def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
+    dependsOn connectedFixtureJar
+    doLast {
+        if (!verifiedBeta3.isFile() || verifiedBeta3.length() != 128750L ||
+                java.security.MessageDigest.getInstance('SHA-256').digest(verifiedBeta3.bytes).encodeHex().toString()
+                        != '57d5e88ed0076ed64ecde48ad905c8162b7c9c20ad15f157c4bafa2797cd6c1a') {
+            throw new GradleException('Connected verification requires the exact previously delivered beta.3 JAR.')
+        }
+        def runtimeFiles = sourceSets.connectedRuntime.runtimeClasspath.files.collect { it.canonicalFile }.toSet()
+        if (runtimeFiles.any { it.isDirectory() } || !runtimeFiles.contains(verifiedBeta3.canonicalFile) ||
+                !runtimeFiles.contains(connectedFixtureJar.get().archiveFile.get().asFile.canonicalFile)) {
+            throw new GradleException('Connected runtime must load the verified production and fixture archives only.')
+        }
+    }
+}
+
+['Server': 'server', 'A': 'a', 'B': 'b'].each { suffix, role ->
+    neoForge.runs.create("connected${suffix}") {
+        if (role == 'server') server() else client()
+        sourceSet = sourceSets.connectedRuntime
+        loadedMods = []
+        gameDirectory = file("run-connected/${role}")
+        taskBefore verifyConnectedRuntime
+        jvmArgument '-Xms256M'
+        jvmArgument(role == 'server' ? '-Xmx1536M' : '-Xmx2048M')
+        systemProperty 'nomnomuwu.connected', 'true'
+        systemProperty 'nomnomuwu.connectedRoot', connectedRoot.absolutePath
+        systemProperty 'nomnomuwu.connectedRole', role
+        systemProperty 'nomnomuwu.expectedJar', verifiedBeta3.absolutePath
+        systemProperties.put('nomnomuwu.expectedFixtureJar', connectedFixtureJar.flatMap { it.archiveFile }.map { it.asFile.absolutePath })
+        systemProperty 'nomnomuwu.runtimeProof', new File(connectedRoot, "runtime-${role}.json").absolutePath
+        if (role == 'server') {
+            programArgument '--nogui'
+        } else {
+            programArguments.addAll('--username', role == 'a' ? 'NomFixtureA' : 'NomFixtureB',
+                    '--width', '960', '--height', '640', '--quickPlayMultiplayer', '127.0.0.1:25565')
+        }
+    }
+}
+
+tasks.named('compileConnectedJava', JavaCompile) {
+    doFirst {
+        def compiler = javaCompiler.get().metadata
+        if (compiler.languageVersion.asInt() != 21 || compiler.javaRuntimeVersion != '21.0.13.1+2-LTS') {
+            throw new GradleException('Connected fixtures require the verified Java 21 compiler/runtime.')
+        }
+    }
+}
+
+// Generate the plugin's own standalone launch scripts, then let the hosted supervisor
+// run all three processes concurrently. This avoids three competing Gradle daemons.
+tasks.register('prepareConnectedLaunches') {
+    group = 'verification'
+    dependsOn verifyConnectedRuntime
+    dependsOn 'createConnectedServerLaunchScript', 'createConnectedALaunchScript', 'createConnectedBLaunchScript'
+    doLast {
+        def launches = [:]
+        ['Server': 'server', 'A': 'a', 'B': 'b'].each { suffix, role ->
+            def launch = tasks.named("createConnected${suffix}LaunchScript").get()
+            launches[role] = launch.launchScript.get().asFile.absolutePath
+        }
+        def target = file('build/connected-launches.json')
+        target.parentFile.mkdirs()
+        target.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(launches)) + '\n'
+    }
+}

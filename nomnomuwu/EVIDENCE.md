@@ -1,5 +1,34 @@
 # Screenshot and test evidence
 
+## Independent connected-client batch
+
+The `connected-beta3` job in the existing workflow consumes the exact green
+beta.3 JAR from run [46535644330](https://github.com/WeepingAngeIs/NomNomUwU/actions/runs/46535644330).
+Its production source is `f31c4f260408174974a97be2b52fefbd4d196582`, size
+128,750 bytes and SHA-256
+`57d5e88ed0076ed64ecde48ad905c8162b7c9c20ad15f157c4bafa2797cd6c1a`.
+It compiles only a separate disposable companion fixture, preserving production
+bytes. The new run ID and harness commit are recorded by the collector; these
+are distinct from the original production build identity.
+
+The batch uses a new loopback-only dedicated server and two full graphical
+Minecraft processes with disposable identities. Client key bindings and book
+keyboard controls exercise the real network path. The server checks meal
+consumption, hunger/saturation, unique discoveries, co-op credit, permanent
+heart attributes, and opt-out state. Each process independently verifies the
+packaged production and fixture archive origins, hashes and exact runtime.
+
+The new `NomNomUwU-evidence` artifact consolidates original connected PNGs,
+sanitized results, three runtime proofs, and the earlier complete beta.3 evidence
+under `prior-beta3/`. The earlier 17 headless tests and 11 synthetic no-world UI
+captures are reused, never relabeled as connected-client proof. The new manifest
+is complete only when every required scenario, capture and runtime proof passes.
+
+Installed EMI remains outside this batch because no exact approved pack artifact
+identity was found. The connected cookbook check verifies the actual revealed
+recipe entry and truthful disabled EMI control. It does not establish installed
+EMI behavior, full Unyielding pack compatibility, or real Internet latency.
+
 ## Current candidate: beta.3 for the confirmed deployment target
 
 Anya confirmed the deployment version header as **Minecraft 1.21.1**,

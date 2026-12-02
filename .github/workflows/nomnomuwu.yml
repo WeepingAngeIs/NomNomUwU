@@ -4,6 +4,13 @@ on:
     branches: ['codex/nomnomuwu-neoforge-1.21.1']
     paths: ['nomnomuwu/**', 'settings.gradle', 'gradle.properties', '.github/workflows/nomnomuwu.yml']
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Verification batch'
+        required: true
+        default: build
+        type: choice
+        options: [build, connected-beta3]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-test:
-    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode != 'connected-beta3') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-beta3]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -108,5 +115,80 @@ jobs:
         with:
           name: NomNomUwU-evidence
           path: nomnomuwu/build/evidence/
+          if-no-files-found: error
+          retention-days: 30
+  connected-beta3:
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[connected-beta3]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'connected-beta3') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reuse exact green beta.3 JAR and prior evidence
+        id: inputs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 nomnomuwu/scripts/fetch_connected_inputs.py
+      - name: Pin matching Java 21.0.13.1 runtime
+        # Versioned official archive and published SHA-256:
+        # https://github.com/corretto/corretto-21/releases/tag/21.0.13.1.2
+        run: |
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
+            --output "$RUNNER_TEMP/nomnom-corretto.tar.gz" \
+            'https://corretto.aws/downloads/resources/21.0.13.1.2/amazon-corretto-21.0.13.1.2-linux-x64.tar.gz'
+          echo "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948  $RUNNER_TEMP/nomnom-corretto.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/nomnom-jdk"
+          tar -xzf "$RUNNER_TEMP/nomnom-corretto.tar.gz" -C "$RUNNER_TEMP/nomnom-jdk" --strip-components=1
+          echo "NOMNOM_JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/nomnom-jdk/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/nomnom-jdk/bin/java" -version
+          "$RUNNER_TEMP/nomnom-jdk/bin/javac" -version
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: false
+      - name: Compile only disposable connected fixtures and prepare game launches
+        id: fixtures
+        run: gradle :nomnomuwu:prepareConnectedLaunches --stacktrace
+      - name: Verify actual connected clients against the unchanged packaged JAR
+        id: connected
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          if ! command -v Xvfb >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb libgl1-mesa-dri
+          fi
+          python3 nomnomuwu/scripts/run_connected.py
+      - name: Collect new connected evidence and preserved prior green evidence
+        id: evidence
+        if: always()
+        env:
+          NOM_INPUTS_OUTCOME: ${{ steps.inputs.outcome }}
+          NOM_FIXTURES_OUTCOME: ${{ steps.fixtures.outcome }}
+          NOM_CONNECTED_OUTCOME: ${{ steps.connected.outcome }}
+        run: python3 nomnomuwu/scripts/collect_connected_evidence.py
+      - name: Upload unchanged tested beta.3 JAR
+        if: ${{ steps.inputs.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: NomNomUwU-test-jar
+          path: |
+            nomnomuwu/build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.3.jar
+            nomnomuwu/build/connected-inputs/input-provenance.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload consolidated original evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NomNomUwU-evidence
+          path: nomnomuwu/build/connected-evidence/
           if-no-files-found: error
           retention-days: 30

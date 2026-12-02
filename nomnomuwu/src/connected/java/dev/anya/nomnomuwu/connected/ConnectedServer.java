@@ -1,0 +1,560 @@
+package dev.anya.nomnomuwu.connected;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.anya.nomnomuwu.FoodCatalog;
+import dev.anya.nomnomuwu.NomData;
+import dev.anya.nomnomuwu.NomNetwork;
+import dev.anya.nomnomuwu.NomProgress;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.net.InetSocketAddress;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.Connection;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/**
+ * Coordinates real socket-connected clients in one disposable world. Test setup may
+ * place players/items and hunger; all meal/progression mutations come from ordinary
+ * client input and the unmodified production JAR. IPC never carries a gameplay packet.
+ */
+public final class ConnectedServer {
+    private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot"));
+    private static final JsonArray RESULTS = new JsonArray();
+    private static final List<Step> STEPS = new ArrayList<>();
+    private static final List<Integer> INTERACTION_TICKS = new ArrayList<>();
+    private static final long STARTED = System.nanoTime();
+    private static MinecraftServer server;
+    private static ServerPlayer a;
+    private static ServerPlayer b;
+    private static int stepIndex;
+    private static int phase;
+    private static int phaseTick;
+    private static int commandId;
+    private static int pendingId;
+    private static int networkInteractions;
+    private static int interactionsBefore;
+    private static int finishA;
+    private static int finishB;
+    private static boolean prepared;
+    private static boolean playersPlaced;
+    private static boolean finished;
+    private static long stepStarted;
+    private static JsonObject pendingAck;
+
+    private ConnectedServer() {}
+
+    private record Step(String name, Runnable prepare, String role, JsonObject command,
+                        Runnable verify, int settleTicks) {}
+
+    public static void started(ServerStartedEvent event) {
+        server = event.getServer();
+        try {
+            require(server.isDedicatedServer(), "A dedicated server is required");
+            require(server.getPlayerList().getPlayers().isEmpty(), "Disposable world must start empty");
+            Files.createDirectories(ROOT);
+            ConnectedRuntimeProof.checkpoint("dedicated-server-started");
+            command("gamerule doMobSpawning false");
+            command("gamerule doDaylightCycle false");
+            command("gamerule doWeatherCycle false");
+            command("gamerule naturalRegeneration false");
+            command("gamerule doInsomnia false");
+            command("gamerule sendCommandFeedback false");
+            command("difficulty normal");
+            command("time set day");
+            command("weather clear");
+            command("setworldspawn 0 81 0");
+            // Original fixture geometry only; no saved world, player data, or imported assets.
+            for (int x = -12; x <= 16; x++) for (int z = -12; z <= 12; z++) {
+                server.overworld().setBlockAndUpdate(new BlockPos(x, 80, z), Blocks.SMOOTH_STONE.defaultBlockState());
+                for (int y = 81; y <= 85; y++)
+                    server.overworld().setBlockAndUpdate(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState());
+            }
+            JsonObject ready = new JsonObject();
+            ready.addProperty("status", "ready");
+            ready.addProperty("world", "disposable-generated-fixture");
+            write(ROOT.resolve("server-ready.json"), ready);
+            System.out.println("NOMNOMUWU_CONNECTED_SERVER_READY");
+        } catch (Throwable failure) {
+            fail(failure);
+        }
+    }
+
+    public static void interacted(PlayerInteractEvent.EntityInteract event) {
+        if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer giver)
+                || !(event.getTarget() instanceof ServerPlayer recipient)) return;
+        if ((giver == a && recipient == b) || (giver == b && recipient == a)) {
+            if (event.getHand() == InteractionHand.MAIN_HAND) {
+                networkInteractions++;
+                INTERACTION_TICKS.add(server.getTickCount());
+            }
+        }
+    }
+
+    public static void tick(ServerTickEvent.Post event) {
+        if (finished || server == null || event.getServer() != server) return;
+        try {
+            require(System.nanoTime() - STARTED < 480_000_000_000L, "Connected fixture exceeded eight minutes");
+            if (!prepared) {
+                a = server.getPlayerList().getPlayerByName("NomFixtureA");
+                b = server.getPlayerList().getPlayerByName("NomFixtureB");
+                if (a == null || b == null) return;
+                assertConnections();
+                if (!playersPlaced) {
+                    preparePlayers();
+                    playersPlaced = true;
+                }
+                if (!ready("a") || !ready("b")) return;
+                buildSteps();
+                prepared = true;
+                ConnectedRuntimeProof.checkpoint("two-real-clients-connected");
+            }
+            if (stepIndex >= STEPS.size()) {
+                finishClients();
+                return;
+            }
+            assertConnections();
+            Step step = STEPS.get(stepIndex);
+            if (phase == 0) {
+                step.prepare.run();
+                interactionsBefore = networkInteractions;
+                phaseTick = server.getTickCount();
+                stepStarted = System.nanoTime();
+                pendingAck = null;
+                phase = 1;
+            }
+            require(System.nanoTime() - stepStarted < 45_000_000_000L,
+                    "Timed out at connected scenario: " + step.name);
+            if (phase == 1 && elapsedTicks(step.settleTicks)) {
+                pendingId = send(step.role, step.command);
+                phase = 2;
+            }
+            if (phase == 2) {
+                JsonObject ack = ack(step.role, pendingId);
+                if (ack == null) return;
+                require(ack.has("ok") && ack.get("ok").getAsBoolean(),
+                        "Client reported failure at connected scenario: " + step.name);
+                pendingAck = ack;
+                phaseTick = server.getTickCount();
+                phase = 3;
+            }
+            if (phase == 3 && elapsedTicks(5)) {
+                step.verify.run();
+                JsonObject result = new JsonObject();
+                result.addProperty("scenario", step.name);
+                result.addProperty("status", "passed");
+                result.addProperty("client_role", step.role);
+                result.addProperty("command_id", pendingId);
+                result.addProperty("action", step.command.get("action").getAsString());
+                result.addProperty("real_network_interactions", networkInteractions - interactionsBefore);
+                if (step.command.has("capture")) result.addProperty("screenshot", step.command.get("capture").getAsString());
+                result.add("a", publicState(a));
+                result.add("b", publicState(b));
+                RESULTS.add(result);
+                ConnectedRuntimeProof.checkpoint("scenario:" + step.name);
+                writeProgress("running");
+                System.out.println("NOMNOMUWU_CONNECTED_SCENARIO_PASS " + step.name);
+                stepIndex++;
+                phase = 0;
+            }
+        } catch (Throwable failure) {
+            fail(failure);
+        }
+    }
+
+    private static void preparePlayers() {
+        require(record(a).discoveredFoods.isEmpty() && record(b).discoveredFoods.isEmpty(),
+                "Fixture players must have no prior food discoveries");
+        require(record(a).bonusHearts() == 0 && record(b).bonusHearts() == 0,
+                "Fixture players must start without bonus hearts");
+        require(NomData.get(server).settings().firstMilestone == 3
+                        && NomData.get(server).settings().cooldownTicks == 20
+                        && NomData.get(server).settings().hungerVisibility.equals("targeted"),
+                "Production defaults must remain in effect");
+        require(NomProgress.allowFeeding(a) && NomProgress.allowFeeding(b), "Receiving must default to on");
+        require(!a.hasPermissions(2) && !b.hasPermissions(2), "Clients must be ordinary non-operator players");
+        a.setGameMode(GameType.SURVIVAL);
+        b.setGameMode(GameType.SURVIVAL);
+        a.getInventory().clearContent();
+        b.getInventory().clearContent();
+        command("tp NomFixtureA 0.5 81 0.5 -90 0");
+        command("tp NomFixtureB 2.5 81 0.5 90 0");
+        hunger(5, 5);
+        hold(Items.APPLE, 4);
+    }
+
+    private static void buildSteps() {
+        step("nearby-hunger-visible", () -> {}, "a", capture("01-nearby-hunger.png", false), () -> {
+            require(a.distanceToSqr(b) < 9, "Players must be nearby");
+            state(a, 5, 0, 0); state(b, 5, 0, 0);
+        });
+        step("stranger-feeding-duplicate-input", () -> {}, "a",
+                interact(false, 2, "02-stranger-feeding.png"), () -> {
+            requireInteractions(2);
+            count(3);
+            state(a, 5, 0, 0); state(b, 9, 1, 0);
+            require(record(a).foodsFed == 1 && record(b).feedingsReceived == 1,
+                    "Duplicate right-click must not duplicate feeding credit");
+            near(b.getFoodData().getSaturationLevel(), 2.4, "Full-meal saturation");
+        });
+        step("split-one-bread-two-first-tastes", () -> { hunger(5, 5); hold(Items.BREAD, 4); }, "a",
+                interact(true, 1, "03-split-bread.png"), () -> {
+            requireInteractions(1); count(3);
+            state(a, 7, 1, 0); state(b, 7, 2, 0);
+            carry(1); shares(1);
+            near(a.getFoodData().getSaturationLevel(), 3, "Half-bread saturation A");
+            near(b.getFoodData().getSaturationLevel(), 3, "Half-bread saturation B");
+        });
+        step("repeated-split-no-duplicate-discovery", () -> {}, "a", interact(true, 2, null), () -> {
+            requireInteractions(2); count(2);
+            state(a, 10, 1, 0); state(b, 10, 2, 0);
+            carry(0); shares(2);
+            near(a.getFoodData().getSaturationLevel(), 6, "Two half-meal saturations A");
+            near(b.getFoodData().getSaturationLevel(), 6, "Two half-meal saturations B");
+        });
+        step("modded-odd-meal-first-heart", () -> { hunger(5, 5); hold(ConnectedTestMod.ODD_MEAL.get(), 4); }, "a",
+                interact(true, 1, "04-modded-split.png"), () -> {
+            requireInteractions(1); count(3);
+            state(a, 7, 2, 0); state(b, 7, 3, 1);
+            carry(1); shares(3);
+            require(record(a).discoveredFoods.contains("nomnomuwu_connected:odd_meal")
+                            && record(b).discoveredFoods.contains("nomnomuwu_connected:odd_meal"),
+                    "Both clients must earn their own modded-food discovery");
+            near(a.getFoodData().getSaturationLevel(), 2, "Half-modded-meal saturation A");
+            near(b.getFoodData().getSaturationLevel(), 2, "Half-modded-meal saturation B");
+        });
+        step("connected-journal-first-heart", () -> {}, "b", action("open_journal", "05-recipient-first-heart-book.png"), () -> {
+            state(b, 7, 3, 1);
+            clientSnapshot(b);
+        });
+        step("close-recipient-book", () -> {}, "b", action("close_screen", null), () -> {});
+        step("both-players-earn-own-milestone", () -> { hunger(5, 5); hold(Items.APPLE, 4); }, "a",
+                interact(true, 1, null), () -> {
+            requireInteractions(1); count(3);
+            state(a, 7, 3, 1); state(b, 7, 3, 1); carry(1); shares(4);
+        });
+        step("repeat-meal-keeps-one-heart-each", () -> { hunger(5, 5); }, "a",
+                interact(true, 2, "06-repeat-meal-one-heart.png"), () -> {
+            requireInteractions(2); count(2);
+            state(a, 7, 3, 1); state(b, 7, 3, 1); shares(5);
+            require(record(a).earnedMilestones.size() == 1 && record(b).earnedMilestones.size() == 1,
+                    "Repeated meals must not award the milestone twice");
+        });
+        JsonObject off = action("toggle_feeding", "07-recipient-opt-out-book.png");
+        off.addProperty("allow", false);
+        step("recipient-book-opt-out", () -> { hunger(5, 5); hold(Items.CARROT, 4); }, "b", off, () -> {
+            require(!NomProgress.allowFeeding(b), "Book opt-out must reach authoritative state before acknowledgement");
+            require(NomProgress.allowFeeding(a), "Opt-out must only change the recipient");
+            clientSnapshot(b);
+        });
+        step("immediate-opt-out-rejects-feeding", () -> {}, "a",
+                interact(false, 1, "08-opt-out-rejected-feed.png"), () -> {
+            requireInteractions(1); count(4);
+            state(a, 5, 3, 1); state(b, 5, 3, 1);
+            require(record(a).foodsFed == 1 && record(b).feedingsReceived == 1,
+                    "Rejected feeding must not earn co-op credit");
+        }, 2);
+        step("opt-out-also-rejects-sharing", () -> {}, "a", interact(true, 1, null), () -> {
+            requireInteractions(1); count(4);
+            state(a, 5, 3, 1); state(b, 5, 3, 1); shares(5);
+        }, 2);
+        JsonObject on = action("toggle_feeding", null);
+        on.addProperty("allow", true);
+        step("recipient-book-re-enables-meals", () -> {}, "b", on, () -> {
+            require(NomProgress.allowFeeding(b), "Recipient must be able to re-enable meals in the book");
+            clientSnapshot(b);
+        });
+        step("close-recipient-settings-book", () -> {}, "b", action("close_screen", null), () -> {});
+        step("connected-journal-both-tastes", () -> {}, "a", action("open_journal", "09-connected-journal.png"), () -> {
+            state(a, 5, 3, 1); state(b, 5, 3, 1);
+            clientSnapshot(a);
+        });
+        JsonObject cookbook = action("journal_tab", "10-connected-cookbook.png");
+        cookbook.addProperty("label", "Cookbook");
+        step("connected-cookbook-reveals-tasted-bread", () -> {}, "a", cookbook, () -> {
+            clientSnapshot(a);
+            JsonObject snapshot = NomNetwork.snapshot(a, "cookbook");
+            require(snapshot.getAsJsonArray("recipes").asList().stream()
+                            .anyMatch(e -> e.getAsJsonObject().toString().contains("minecraft:bread")),
+                    "Tasted bread recipe must be revealed by the server");
+            require(snapshot.get("lockedRecipes").getAsInt() > 0, "Untasted recipes should remain hidden in the book");
+        });
+        JsonObject recipe = action("recipe", "11-connected-bread-recipe.png");
+        recipe.addProperty("name", "Bread");
+        step("connected-recipe-keyboard-entry", () -> {}, "a", recipe, () -> {
+            require(!net.neoforged.fml.ModList.get().isLoaded("emi"), "No unapproved EMI dependency may be added");
+        });
+        step("close-connected-recipe", () -> {}, "a", action("close_screen", null), () -> {});
+        step("nearby-hunger-after-interactions", () -> {}, "a", capture("12-nearby-hunger-after.png", false), () -> {
+            state(a, 5, 3, 1); state(b, 5, 3, 1);
+        });
+        step("targeted-hunger-hidden-when-looking-away", () -> {}, "a", capture("13-hunger-look-away.png", true), () -> {});
+    }
+
+    private static JsonObject interact(boolean share, int clicks, String screenshot) {
+        JsonObject result = action("interact", screenshot);
+        result.addProperty("target", "NomFixtureB");
+        result.addProperty("sneak", share);
+        result.addProperty("clicks", clicks);
+        return result;
+    }
+
+    private static JsonObject capture(String screenshot, boolean away) {
+        JsonObject result = action("capture_world", screenshot);
+        result.addProperty("target", "NomFixtureB");
+        result.addProperty("aimAway", away);
+        result.addProperty("expectHunger", !away);
+        return result;
+    }
+
+    private static JsonObject action(String name, String screenshot) {
+        JsonObject result = new JsonObject();
+        result.addProperty("action", name);
+        if (screenshot != null) result.addProperty("capture", screenshot);
+        return result;
+    }
+
+    private static void step(String name, Runnable prepare, String role, JsonObject command, Runnable verify) {
+        step(name, prepare, role, command, verify, 25);
+    }
+
+    private static void step(String name, Runnable prepare, String role, JsonObject command, Runnable verify, int ticks) {
+        STEPS.add(new Step(name, prepare, role, command, verify, ticks));
+    }
+
+    private static void hunger(int own, int other) {
+        a.getFoodData().setFoodLevel(own); a.getFoodData().setSaturation(0);
+        b.getFoodData().setFoodLevel(other); b.getFoodData().setSaturation(0);
+        a.getFoodData().setExhaustion(0); b.getFoodData().setExhaustion(0);
+    }
+
+    private static void hold(Item item, int count) {
+        a.getInventory().selected = 0;
+        a.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item, count));
+        a.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        b.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        b.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        a.containerMenu.broadcastChanges(); b.containerMenu.broadcastChanges();
+    }
+
+    private static NomData.PlayerRecord record(ServerPlayer player) {
+        return NomData.get(server).player(player.getUUID());
+    }
+
+    private static void state(ServerPlayer player, int hunger, int discoveries, double hearts) {
+        require(player.getFoodData().getFoodLevel() == hunger, "Unexpected hunger for fixture role " + role(player));
+        require(record(player).discoveredFoods.size() == discoveries, "Unexpected distinct-food count for fixture role " + role(player));
+        near(record(player).bonusHearts(), hearts, "Permanent heart count for fixture role " + role(player));
+        near(player.getAttributeValue(Attributes.MAX_HEALTH), 20 + hearts * 2, "Max-health attribute for fixture role " + role(player));
+        require(record(player).progressOffset == 0 && record(player).grantedHearts == 0,
+                "No admin progress or heart grant may manufacture the scenario");
+    }
+
+    private static void count(int count) {
+        require(a.getMainHandItem().getCount() == count, "Exactly one meal must be consumed per successful action");
+    }
+
+    private static void carry(int value) {
+        require(record(a).halfNutritionRemainder == value && record(b).halfNutritionRemainder == value,
+                "Odd nutrition carry must be accounted independently for both clients");
+    }
+
+    private static void shares(int value) {
+        require(record(a).foodsShared == value && record(b).foodsShared == value && record(b).sharesReceived == value,
+                "Co-op share credit must match successful meals exactly");
+    }
+
+    private static void requireInteractions(int minimum) {
+        require(networkInteractions - interactionsBefore >= minimum,
+                "Expected real main-hand player interaction events were not observed");
+        if (minimum == 2) require(INTERACTION_TICKS.get(interactionsBefore + 1)
+                        - INTERACTION_TICKS.get(interactionsBefore) < NomData.get(server).settings().cooldownTicks,
+                "Fixture duplicate inputs did not arrive inside the real server cooldown");
+    }
+
+    private static void clientSnapshot(ServerPlayer player) {
+        require(pendingAck != null && pendingAck.has("facts")
+                        && pendingAck.getAsJsonObject("facts").has("serverSnapshot"),
+                "The actual book must expose its received production snapshot");
+        JsonObject received = pendingAck.getAsJsonObject("facts").getAsJsonObject("serverSnapshot");
+        require(received.get("triedCount").getAsInt() == record(player).discoveredFoods.size(),
+                "Connected book distinct-food count must match the authoritative record");
+        near(received.get("earnedHearts").getAsDouble(), record(player).bonusHearts(),
+                "Connected book permanent hearts");
+        require(received.get("allowFeeding").getAsBoolean() == NomProgress.allowFeeding(player),
+                "Connected book receiving preference must match authoritative state");
+        require(received.get("sharedMeals").getAsInt() == record(player).foodsShared,
+                "Connected book sharing count must match authoritative state");
+    }
+
+    private static void assertConnections() throws ReflectiveOperationException {
+        require(server.getPlayerList().getPlayers().size() == 2, "Exactly two clients must be connected");
+        require(a != b && !a.getUUID().equals(b.getUUID()), "Clients must have distinct fixture identities");
+        for (ServerPlayer player : List.of(a, b)) {
+            require(!(player instanceof FakePlayer), "FakePlayer is not a connected client");
+            Connection connection = actualConnection(player);
+            require(connection.isConnected() && !connection.isMemoryConnection(), "A real connected TCP transport is required");
+            require(connection.getRemoteAddress() instanceof InetSocketAddress address
+                            && address.getAddress().isLoopbackAddress(), "Only disposable loopback clients are accepted");
+        }
+    }
+
+    private static Connection actualConnection(ServerPlayer player) throws ReflectiveOperationException {
+        // Read-only inspection; do not create/replace a Connection or bypass the login handshake.
+        for (Class<?> type = player.connection.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!Connection.class.isAssignableFrom(field.getType())) continue;
+                field.setAccessible(true);
+                return (Connection) field.get(player.connection);
+            }
+        }
+        throw new IllegalStateException("Cannot verify real client transport");
+    }
+
+    private static boolean ready(String role) throws IOException {
+        Path file = ROOT.resolve("ready-" + role + ".json");
+        if (!Files.isRegularFile(file)) return false;
+        JsonObject value = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        require(value.get("role").getAsString().equals(role), "Ready file has the wrong disposable role");
+        require(value.get("ready").getAsBoolean() && value.get("worldOpened").getAsBoolean()
+                        && value.get("networkConnected").getAsBoolean()
+                        && !value.get("integratedServer").getAsBoolean()
+                        && value.get("visiblePlayers").getAsInt() == 2,
+                "Ready clients must see both players through a dedicated connection");
+        return true;
+    }
+
+    private static int send(String role, JsonObject template) throws IOException {
+        JsonObject command = template.deepCopy();
+        command.addProperty("id", ++commandId);
+        write(ROOT.resolve("command-" + role + ".json"), command);
+        return commandId;
+    }
+
+    private static JsonObject ack(String role, int id) throws IOException {
+        Path file = ROOT.resolve("ack-" + role + ".json");
+        if (!Files.isRegularFile(file)) return null;
+        JsonObject value = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        return value.has("id") && value.get("id").getAsInt() == id ? value : null;
+    }
+
+    private static boolean elapsedTicks(int count) { return server.getTickCount() - phaseTick >= count; }
+
+    private static void finishClients() throws IOException {
+        if (finishA == 0) {
+            assertFinalState();
+            ConnectedRuntimeProof.checkpoint("complete");
+            writeProgress("passed");
+            finishA = send("a", action("finish", null));
+            finishB = send("b", action("finish", null));
+            phaseTick = server.getTickCount();
+            return;
+        }
+        JsonObject aa = ack("a", finishA), bb = ack("b", finishB);
+        if (aa != null && bb != null) {
+            require(aa.get("ok").getAsBoolean() && bb.get("ok").getAsBoolean(), "Both clients must complete cleanly");
+            finished = true;
+            System.out.println("NOMNOMUWU_CONNECTED_SUITE_PASS scenarios=" + RESULTS.size() + " clients=2 transport=tcp-loopback");
+            server.halt(false);
+        } else require(!elapsedTicks(400), "Clients failed to finish within twenty seconds");
+    }
+
+    private static void assertFinalState() {
+        state(a, 5, 3, 1); state(b, 5, 3, 1);
+        shares(5);
+        require(record(a).foodsFed == 1 && record(b).feedingsReceived == 1, "Final feeding counter changed unexpectedly");
+        require(NomProgress.allowFeeding(a) && NomProgress.allowFeeding(b), "Fixture receiving preference must be restored by its UI");
+    }
+
+    private static JsonObject publicState(ServerPlayer player) {
+        JsonObject result = new JsonObject();
+        result.addProperty("hunger", player.getFoodData().getFoodLevel());
+        result.addProperty("saturation", player.getFoodData().getSaturationLevel());
+        result.addProperty("distinct_foods", record(player).discoveredFoods.size());
+        result.addProperty("bonus_hearts", record(player).bonusHearts());
+        result.addProperty("max_health", player.getAttributeValue(Attributes.MAX_HEALTH));
+        result.addProperty("receiving_meals", NomProgress.allowFeeding(player));
+        result.addProperty("meals_shared", record(player).foodsShared);
+        result.addProperty("meals_fed", record(player).foodsFed);
+        result.addProperty("half_nutrition_remainder", record(player).halfNutritionRemainder);
+        return result;
+    }
+
+    private static void writeProgress(String status) throws IOException {
+        JsonObject result = new JsonObject();
+        result.addProperty("schema", 1);
+        result.addProperty("suite", "connected-clients-beta3-v1");
+        result.addProperty("status", status);
+        result.addProperty("clients", 2);
+        result.addProperty("transport", "real-tcp-loopback");
+        result.addProperty("world_scope", "new-disposable-fixture-only");
+        result.addProperty("entry_point", "client use-key and journal keyboard/button inputs");
+        result.addProperty("emi", "not-installed-exact-approved-dependency-unavailable");
+        result.addProperty("food_catalog_size", FoodCatalog.snapshot(server).size());
+        result.addProperty("real_network_interactions", networkInteractions);
+        result.add("scenarios", RESULTS.deepCopy());
+        write(ROOT.resolve("server-result.json"), result);
+    }
+
+    private static void fail(Throwable failure) {
+        if (finished) return;
+        finished = true;
+        try {
+            JsonObject result = new JsonObject();
+            result.addProperty("schema", 1);
+            result.addProperty("suite", "connected-clients-beta3-v1");
+            result.addProperty("status", "failed");
+            result.addProperty("scenario", stepIndex < STEPS.size() ? STEPS.get(stepIndex).name : "startup-or-finish");
+            result.addProperty("failure_type", failure.getClass().getSimpleName());
+            // Only our assertion text is allowed. Never copy raw exception paths/launch logs.
+            if (failure instanceof IllegalStateException && failure.getMessage() != null)
+                result.addProperty("assertion", failure.getMessage());
+            result.add("scenarios", RESULTS.deepCopy());
+            write(ROOT.resolve("server-result.json"), result);
+            System.err.println("NOMNOMUWU_CONNECTED_SUITE_FAIL scenario=" + result.get("scenario").getAsString()
+                    + " failure=" + failure.getClass().getSimpleName());
+        } catch (IOException ignored) { }
+        if (server != null) server.halt(false);
+    }
+
+    private static void command(String text) {
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), text);
+    }
+
+    private static String role(ServerPlayer player) { return player == a ? "a" : "b"; }
+
+    private static void near(double actual, double expected, String label) {
+        require(Math.abs(actual - expected) < 0.0001, label + " was unexpected");
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new IllegalStateException(message);
+    }
+
+    private static void write(Path path, JsonObject value) throws IOException {
+        Files.createDirectories(path.getParent());
+        Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
+        Files.writeString(temporary, value.toString() + "\n");
+        try { Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+        catch (AtomicMoveNotSupportedException ignored) { Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING); }
+    }
+}

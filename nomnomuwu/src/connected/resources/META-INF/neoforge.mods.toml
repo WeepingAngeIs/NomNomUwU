@@ -1,0 +1,33 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="nomnomuwu_connected"
+version="0.1.0-beta.3"
+displayName="NomNomUwU disposable connected-client fixtures"
+description='''Hosted-only two-client verification fixtures. Not distributed with the production mod.'''
+
+[[dependencies.nomnomuwu_connected]]
+modId="nomnomuwu"
+type="required"
+versionRange="[0.1.0-beta.3]"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.nomnomuwu_connected]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.nomnomuwu_connected]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.249]"
+ordering="NONE"
+side="BOTH"
+
+[features.nomnomuwu_connected]
+javaVersion="[21,22)"

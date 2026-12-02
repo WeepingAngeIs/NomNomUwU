@@ -57,3 +57,29 @@ Reuse existing evidence; do not rerun completed jobs solely to repeat captures.
 Exclude player/world data, secrets, raw launcher/debug logs, and unauthorized
 assets. Use disposable test fixtures and allowlisted result excerpts. Report
 missing captures or unverified scenarios honestly. See `EVIDENCE.md`.
+
+## Connected beta.3 batch
+
+The authorized connected-client batch reuses the exact production artifact from
+green run `46535644330`, source `f31c4f260408174974a97be2b52fefbd4d196582`:
+128,750 bytes, SHA-256
+`57d5e88ed0076ed64ecde48ad905c8162b7c9c20ad15f157c4bafa2797cd6c1a`.
+Do not rebuild or modify production for this batch. Compile only the separate
+`connected` fixture source set against that archive. Use the existing workflow's
+`connected-beta3` job (commit marker `[connected-beta3]`) and standard free
+GitHub-hosted runner. Check for active runs before uploading/starting another.
+
+The disposable dedicated server binds only runner loopback. Two separate full
+Minecraft clients must connect through TCP; dummy connections and FakePlayers
+do not satisfy this batch. Inputs must use normal client key bindings and book
+controls. Server fixture setup may place the new fixture players and meals,
+but may not seed discovered foods, award hearts, invoke production meal
+handlers directly, or inject synthetic journal snapshots. Preserve no worlds,
+player records, accounts or raw logs in the evidence artifact.
+
+Reuse the earlier 17 headless tests and 11 synthetic UI captures with their
+original provenance. New world/book captures belong to the connected run and
+must be original PNGs bound to all three matching runtime proofs. Keep the
+production build commit distinct from the new harness commit. No exact approved
+EMI artifact is known for this batch; do not substitute a current public release
+or claim that absence checks verify installed EMI.

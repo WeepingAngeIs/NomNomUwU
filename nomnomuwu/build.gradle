@@ -143,3 +143,5 @@ tasks.withType(Jar).configureEach {
 tasks.named('jar') {
     manifest { attributes 'Implementation-Title': 'NomNomUwU', 'Implementation-Version': project.version }
 }
+
+apply from: 'connected.gradle'
