@@ -47,6 +47,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * client input and the packaged production JAR. IPC never carries a gameplay packet.
  */
 public final class ConnectedServer {
+    private static final boolean CONTAINER_BETA6 = Boolean.getBoolean("nomnomuwu.containerSplitBeta6");
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
     private static final boolean FULL_PARTNER_BETA6 = Boolean.getBoolean("nomnomuwu.fullPartnerBeta6");
@@ -55,8 +56,9 @@ public final class ConnectedServer {
     private static final boolean RESTORED = RESTART_BETA6 && RestartScope.PHASE.equals("restored");
     private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6") || RESTART_BETA6;
     private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6 || FULL_PARTNER_BETA6;
-    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
-    private static final String SUITE = FULL_PARTNER_BETA6 ? "exact-beta6-full-partner-refusal-v1"
+    private static final boolean EXACT_BETA6 = CONTAINER_BETA6 || SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
+    private static final String SUITE = CONTAINER_BETA6 ? "exact-beta6-container-split-v1"
+            : FULL_PARTNER_BETA6 ? "exact-beta6-full-partner-refusal-v1"
             : RESTART_BETA6 ? "exact-beta6-clean-restart-v1"
             : MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
             : REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
@@ -81,6 +83,10 @@ public final class ConnectedServer {
     private static List<ItemStack> fullInventoryB;
     private static JsonObject fullPartnerSettings;
     private static JsonObject fullPartnerAttempt;
+    private static ContainerMealObservation.Selection containerMeal;
+    private static JsonObject containerSettings;
+    private static boolean containerInteractionClaimed;
+
     private static final long STARTED = System.nanoTime();
     private static MinecraftServer server;
     private static ServerPlayer a;
@@ -200,6 +206,7 @@ public final class ConnectedServer {
             if (event.getHand() == InteractionHand.MAIN_HAND) {
                 networkInteractions++;
                 INTERACTION_TICKS.add(server.getTickCount());
+                if (CONTAINER_BETA6) containerInteractionClaimed = event.isCanceled() && giver.isShiftKeyDown();
                 if (FULL_PARTNER_BETA6) {
                     fullPartnerAttempt = new JsonObject();
                     fullPartnerAttempt.addProperty("sharingRequested", giver.isShiftKeyDown());
@@ -215,7 +222,7 @@ public final class ConnectedServer {
 
     /** Passive observation of vanilla completed eating, never a consumption invocation. */
     public static void consumed(LivingEntityUseItemEvent.Finish event) {
-        if (!(MILESTONE_BETA6 || FULL_PARTNER_BETA6) || finished || !(event.getEntity() instanceof ServerPlayer player)) return;
+        if (!(MILESTONE_BETA6 || FULL_PARTNER_BETA6 || CONTAINER_BETA6) || finished || !(event.getEntity() instanceof ServerPlayer player)) return;
         if (player != a && player != b) return;
         JsonObject observed = new JsonObject();
         observed.addProperty("role", role(player));
@@ -309,7 +316,7 @@ public final class ConnectedServer {
         }
     }
 
-    private static void preparePlayers() throws ReflectiveOperationException {
+    private static void preparePlayers() throws ReflectiveOperationException, IOException {
         if (RESTORED) {
             require(progressLoadedBeforeLogin && restartWorldMatched, "Saved state must load before players rejoin");
             require(a.getUUID().toString().equals(restartPrivate.getAsJsonObject("private_identities").get("a").getAsString())
@@ -339,6 +346,19 @@ public final class ConnectedServer {
         command("tp NomFixtureB 2.5 81 0.5 90 0");
         hunger(5, 5);
         hold(EXACT_BETA6 ? Items.BREAD : Items.APPLE, EXACT_BETA6 ? 2 : 4);
+        if (CONTAINER_BETA6) {
+            containerMeal = ContainerMealObservation.select(a, b);
+            write(ROOT.resolve("container-support.json"), containerMeal.audit());
+            ConnectedRuntimeProof.checkpoint("ordinary-container-support-audited");
+            require(containerMeal.item() != null, "NO_SUPPORTED_ORDINARY_VANILLA_BOWL_MEAL_IN_APPROVED_FIXTURE");
+            containerSettings = NomData.get(server).settings().toJson();
+            require(containerSettings.equals(new NomSettings().toJson()), "Container split requires unchanged production defaults");
+            // Two legitimate single-item stacks: vanilla bowl meals are not stackable.
+            a.getInventory().setItem(0, new ItemStack(containerMeal.item()));
+            a.getInventory().setItem(1, new ItemStack(containerMeal.item()));
+            a.containerMenu.broadcastChanges(); b.containerMenu.broadcastChanges();
+            fullInventoryA = InventoryObservation.copy(a); fullInventoryB = InventoryObservation.copy(b);
+        }
         if (MILESTONE_BETA6) {
             milestoneSettings = NomData.get(server).settings().toJson();
             require(milestoneSettings.equals(new NomSettings().toJson()), "Milestone settings must be unchanged production defaults");
@@ -373,6 +393,7 @@ public final class ConnectedServer {
     }
 
     private static void buildSteps() {
+        if (CONTAINER_BETA6) { buildContainerSteps(); return; }
         if (FULL_PARTNER_BETA6) { buildFullPartnerSteps(); return; }
         if (RESTART_BETA6) { buildRestartSteps(); return; }
         if (MILESTONE_BETA6) { buildMilestoneSteps(); return; }
@@ -1059,6 +1080,92 @@ public final class ConnectedServer {
         return result;
     }
 
+    private static JsonObject containerCommand(JsonObject command, boolean shared) {
+        command.addProperty("containerFood", BuiltInRegistries.ITEM.getKey(containerMeal.item()).toString());
+        command.addProperty("containerMealShared", shared);
+        return command;
+    }
+
+    private static void buildContainerSteps() {
+        step("container-giver-baseline", () -> {}, "a", containerCommand(action("meal_state", "01-giver-two-meals.png"), false), () -> {
+            assertContainerState(false); clientContainerState(a, false);
+        });
+        step("container-recipient-baseline", () -> {}, "b", containerCommand(action("meal_state", "02-recipient-before-meal.png"), false), () -> {
+            assertContainerState(false); clientContainerState(b, false);
+        });
+        step("one-native-container-split", () -> {}, "a", containerCommand(interact(true, 1, "03-giver-one-bowl-one-meal.png"), true), () -> {
+            JsonObject f = pendingAck.getAsJsonObject("facts");
+            require(networkInteractions - interactionsBefore == 1 && containerInteractionClaimed
+                    && f.get("actualNaturalRaycast").getAsBoolean() && f.get("sneakState").getAsBoolean()
+                    && f.get("useClicksIssued").getAsInt() == 1, "Exactly one naturally targeted native split input required");
+            assertContainerState(true); clientContainerState(a, true);
+        });
+        step("container-recipient-half-meal", () -> {}, "b", containerCommand(action("meal_state", "04-recipient-half-meal-no-bowl.png"), true), () -> {
+            assertContainerState(true); clientContainerState(b, true);
+        });
+        step("container-giver-tried-journal", () -> {}, "a", containerCommand(action("open_journal", "05-giver-tried-container-meal.png"), true), () -> {
+            assertContainerState(true); clientContainerState(a, true); clientContainerJournal(a);
+        });
+        step("container-recipient-tried-journal", () -> {}, "b", containerCommand(action("open_journal", "06-recipient-tried-container-meal.png"), true), () -> {
+            assertContainerState(true); clientContainerState(b, true); clientContainerJournal(b);
+        });
+    }
+
+    private static JsonObject containerInventory(ServerPlayer player, boolean shared) {
+        return ContainerMealObservation.inventory(player, player == a ? fullInventoryA : fullInventoryB,
+                player == a, shared, containerMeal.item(), containerMeal.remainder());
+    }
+
+    private static void assertContainerState(boolean shared) {
+        int expectedHunger = shared ? Math.min(20, 5 + containerMeal.food().nutrition() / 2) : 5;
+        double expectedSaturation = shared ? Math.min(expectedHunger, containerMeal.food().saturation() / 2F) : 0;
+        state(a, expectedHunger, shared ? 1 : 0, 0); state(b, expectedHunger, shared ? 1 : 0, 0);
+        carry(shared ? containerMeal.food().nutrition() % 2 : 0); shares(shared ? 1 : 0);
+        require(networkInteractions == (shared ? 1 : 0) && CONSUMPTIONS.isEmpty(), "Only the single native split, without fallback self-eating, is allowed");
+        require(NomData.get(server).settings().toJson().equals(containerSettings), "Production settings changed unexpectedly");
+        require(server.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, a.getBoundingBox().inflate(16)).isEmpty(),
+                "The sole bowl must return to giver inventory, with no dropped remainder or meal");
+        for (ServerPlayer player : List.of(a, b)) {
+            JsonObject inventory = containerInventory(player, shared);
+            require(inventory.get("allSlotsMatchExpectedTransaction").getAsBoolean()
+                    && inventory.get("allOtherSlotsCountsAndComponentsUnchanged").getAsBoolean()
+                    && inventory.get("foodItems").getAsInt() == (player == a ? (shared ? 1 : 2) : 0)
+                    && inventory.get("remainderItems").getAsInt() == (player == a && shared ? 1 : 0),
+                    "Exactly one meal consumed and one bowl returned to giver; every other slot/count/component conserved");
+            near(player.getFoodData().getSaturationLevel(), expectedSaturation, "Container meal half saturation");
+            require(!player.isUsingItem() && !player.isCreative() && !player.isSpectator() && !player.hasPermissions(2)
+                    && NomProgress.allowFeeding(player), "Both ordinary Survival players must stay ready and consenting");
+            require(record(player).foodsFed == 0 && record(player).feedingsReceived == 0
+                    && record(player).progressOffset == 0 && record(player).grantedHearts == 0
+                    && record(player).earnedMilestones.isEmpty(), "One split must not change feeding or heart progression rules");
+            if (shared) require(record(player).discoveredFoods.equals(Set.of(BuiltInRegistries.ITEM.getKey(containerMeal.item()).toString())),
+                    "Both participants must receive exactly one first taste of the actual shared food");
+        }
+    }
+
+    private static void clientContainerState(ServerPlayer player, boolean shared) {
+        JsonObject facts = pendingAck.getAsJsonObject("facts");
+        JsonObject local = facts.getAsJsonObject("localMealState");
+        require(local.get("hunger").getAsInt() == player.getFoodData().getFoodLevel()
+                && facts.getAsJsonObject("containerInventory").equals(containerInventory(player, shared))
+                && !facts.get("everUsingItem").getAsBoolean(), "Client inventory and nutrition must agree with server without fallback eating");
+        near(local.get("saturation").getAsDouble(), player.getFoodData().getSaturationLevel(), "Client container saturation");
+        near(local.get("maxHealth").getAsDouble(), 20, "Client container maximum health");
+    }
+
+    private static void clientContainerJournal(ServerPlayer player) {
+        clientSnapshot(player);
+        JsonObject facts = pendingAck.getAsJsonObject("facts"), received = facts.getAsJsonObject("serverSnapshot"), book = facts.getAsJsonObject("actualBook");
+        String id = BuiltInRegistries.ITEM.getKey(containerMeal.item()).toString();
+        require(received.get("triedCount").getAsInt() == 1 && received.get("progressCount").getAsInt() == 1
+                && received.get("nextMilestone").getAsInt() == 3 && received.get("foodsToNext").getAsInt() == 2
+                && received.get("halfNutritionRemainder").getAsInt() == record(player).halfNutritionRemainder
+                && book.get("tab").getAsInt() == 0 && book.get("rowCount").getAsInt() == 1
+                && book.get("onlyTriedFood").getAsString().equals(id) && book.get("visibleItem").getAsString().equals(id)
+                && book.get("visibleSubtitle").getAsString().contains("Tasted") && book.get("snapshotMatchesReceived").getAsBoolean(),
+                "Both visible Tried pages must match the one actual shared container meal");
+    }
+
     /** One ordinary meal only; no admin progress, synthetic snapshot, or repeated action. */
     private static void buildShareSteps() {
         step("baseline-giver", () -> {}, "a", action("meal_state", "01-giver-before-bread.png"), () -> {
@@ -1310,6 +1417,7 @@ public final class ConnectedServer {
     }
 
     private static void assertFinalState() {
+        if (CONTAINER_BETA6) { assertContainerState(true); return; }
         if (FULL_PARTNER_BETA6) { require(networkInteractions == 1, "Exactly one refused split attempt required"); assertFullPartnerState(); return; }
         if (RESTART_BETA6) { assertRestartState(RESTORED ? 1 : 3); return; }
         if (MILESTONE_BETA6) { assertMilestoneState(5, 20, 3, 1); return; }
@@ -1341,6 +1449,10 @@ public final class ConnectedServer {
         result.addProperty("meals_shared", record(player).foodsShared);
         result.addProperty("meals_fed", record(player).foodsFed);
         result.addProperty("half_nutrition_remainder", record(player).halfNutritionRemainder);
+        if (CONTAINER_BETA6 && containerMeal != null && containerMeal.item() != null) {
+            result.add("container_inventory", containerInventory(player, networkInteractions > 0));
+            result.addProperty("nearby_dropped_item_entities", server.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, a.getBoundingBox().inflate(16)).size());
+        }
         if (FULL_PARTNER_BETA6) result.add("full_inventory", InventoryObservation.observe(player, player == a ? fullInventoryA : fullInventoryB));
         if (EXACT_BETA6) {
             JsonArray tried = new JsonArray();
@@ -1398,6 +1510,12 @@ public final class ConnectedServer {
         result.add("scenarios", RESULTS.deepCopy());
         if (REJOIN_BETA6) result.add("rejoin", rejoinState());
         if (RESTART_BETA6) result.add("restart", restartState());
+        if (CONTAINER_BETA6) {
+            result.add("container_support", containerMeal.audit().deepCopy());
+            result.add("unchanged_production_settings", containerSettings.deepCopy());
+            result.addProperty("ordinary_consumption_count", CONSUMPTIONS.size());
+            result.addProperty("native_split_claimed_by_production", containerInteractionClaimed);
+        }
         if (FULL_PARTNER_BETA6) {
             result.add("full_partner_attempt", fullPartnerAttempt == null ? new JsonObject() : fullPartnerAttempt.deepCopy());
             result.add("unchanged_production_settings", fullPartnerSettings.deepCopy());

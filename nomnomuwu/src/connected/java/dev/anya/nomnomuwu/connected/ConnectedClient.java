@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -50,6 +51,7 @@ import org.lwjgl.glfw.GLFW;
  */
 @EventBusSubscriber(modid = "nomnomuwu_connected", value = Dist.CLIENT)
 public final class ConnectedClient {
+    private static final boolean CONTAINER_BETA6 = Boolean.getBoolean("nomnomuwu.containerSplitBeta6");
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
     private static final boolean FULL_PARTNER_BETA6 = Boolean.getBoolean("nomnomuwu.fullPartnerBeta6");
@@ -57,7 +59,7 @@ public final class ConnectedClient {
     private static final boolean RESTART_BETA6 = RestartScope.ENABLED;
     private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6") || RESTART_BETA6;
     private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6 || FULL_PARTNER_BETA6;
-    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
+    private static final boolean EXACT_BETA6 = CONTAINER_BETA6 || SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
     private static final String OPTOUT_MESSAGE = "This player has turned receiving meals off.";
     private static final String FULL_PARTNER_MESSAGE = "Both players need room for half a meal.";
     private static List<ItemStack> fullInventoryBaseline;
@@ -121,8 +123,8 @@ public final class ConnectedClient {
     @SubscribeEvent
     public static void render(RenderFrameEvent.Post event) {
         if (!ENABLED || finished) return;
-        if ((REJOIN_BETA6 || MILESTONE_BETA6 || FULL_PARTNER_BETA6) && drivingRejoinInput) return;
-        drivingRejoinInput = REJOIN_BETA6 || MILESTONE_BETA6 || FULL_PARTNER_BETA6;
+        if ((REJOIN_BETA6 || MILESTONE_BETA6 || FULL_PARTNER_BETA6 || CONTAINER_BETA6) && drivingRejoinInput) return;
+        drivingRejoinInput = REJOIN_BETA6 || MILESTONE_BETA6 || FULL_PARTNER_BETA6 || CONTAINER_BETA6;
         Minecraft minecraft = Minecraft.getInstance();
         try {
             if (!optionsSet && minecraft.options != null) {
@@ -162,7 +164,7 @@ public final class ConnectedClient {
             require((REJOIN_BETA6 && ROLE.equals("b") && expectedDisconnected)
                             || (minecraft.level != null && minecraft.player != null && minecraft.getConnection() != null),
                     "Client disconnected before completion");
-            if (FULL_PARTNER_BETA6) fullPartnerEverUsingItem |= minecraft.player.isUsingItem();
+            if (FULL_PARTNER_BETA6 || CONTAINER_BETA6) fullPartnerEverUsingItem |= minecraft.player.isUsingItem();
             if (command == null) {
                 require(System.nanoTime() - idleStarted < 240_000_000_000L, "Connected client command wait timed out");
                 Path next = ROOT.resolve("command-" + ROLE + ".json");
@@ -904,7 +906,7 @@ public final class ConnectedClient {
             book.addProperty("snapshotMatchesReceived", true);
             facts.add("actualBook", book);
         }
-        if (SHARE_BETA6) {
+        if (SHARE_BETA6 || CONTAINER_BETA6) {
             Screen screen = Minecraft.getInstance().screen;
             require(screen instanceof NomJournalScreen, "Actual journal required for received meal snapshot");
             JsonObject rendered = ((JsonObject) instanceField(screen, "snapshot")).deepCopy();
@@ -913,7 +915,7 @@ public final class ConnectedClient {
             snapshot = rendered;
             List<?> rows = (List<?>) instanceField(screen, "rows");
             require((int) instanceField(screen, "tab") == 0 && rows.size() == 1,
-                    "Tried page must contain exactly the newly shared bread");
+                    "Tried page must contain exactly the newly shared meal");
             JsonArray tried = new JsonArray();
             for (var value : snapshot.getAsJsonArray("foods")) {
                 JsonObject food = value.getAsJsonObject();
@@ -1015,6 +1017,16 @@ public final class ConnectedClient {
                 facts.add("fullInventory", InventoryObservation.observe(minecraft.player, fullInventoryBaseline));
                 facts.addProperty("everUsingItem", fullPartnerEverUsingItem);
             }
+            if (CONTAINER_BETA6) {
+                if (fullInventoryBaseline == null) {
+                    require(!command.get("containerMealShared").getAsBoolean(), "Client baseline must precede native container input");
+                    fullInventoryBaseline = InventoryObservation.copy(minecraft.player);
+                }
+                var food = BuiltInRegistries.ITEM.get(ResourceLocation.parse(command.get("containerFood").getAsString()));
+                facts.add("containerInventory", ContainerMealObservation.inventory(minecraft.player, fullInventoryBaseline,
+                        ROLE.equals("a"), command.get("containerMealShared").getAsBoolean(), food, new ItemStack(Items.BOWL)));
+                facts.addProperty("everUsingItem", fullPartnerEverUsingItem);
+            }
             if (MILESTONE_BETA6) {
                 local.addProperty("health", minecraft.player.getHealth());
                 JsonObject inventory = new JsonObject();
@@ -1091,7 +1103,8 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", FULL_PARTNER_BETA6 ? "exact-beta6-full-partner-refusal-v1"
+        result.addProperty("suite", CONTAINER_BETA6 ? "exact-beta6-container-split-v1"
+                : FULL_PARTNER_BETA6 ? "exact-beta6-full-partner-refusal-v1"
                 : RESTART_BETA6 ? "exact-beta6-clean-restart-v1"
                 : MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
                 : REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"

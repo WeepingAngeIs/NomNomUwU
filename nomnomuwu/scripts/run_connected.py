@@ -20,7 +20,8 @@ OPTOUT_BETA6 = os.environ.get("NOM_OPTOUT_BETA6") == "true"
 REJOIN_BETA6 = os.environ.get("NOM_REJOIN_BETA6") == "true"
 MILESTONE_BETA6 = os.environ.get("NOM_MILESTONE_BETA6") == "true"
 FULL_PARTNER_BETA6 = os.environ.get("NOM_FULL_PARTNER_BETA6") == "true"
-EXACT_BETA6 = SHARE_BETA6 or OPTOUT_BETA6 or REJOIN_BETA6 or MILESTONE_BETA6 or FULL_PARTNER_BETA6
+CONTAINER_BETA6 = os.environ.get("NOM_CONTAINER_SPLIT_BETA6") == "true"
+EXACT_BETA6 = CONTAINER_BETA6 or SHARE_BETA6 or OPTOUT_BETA6 or REJOIN_BETA6 or MILESTONE_BETA6 or FULL_PARTNER_BETA6
 
 
 def clean_env(display=None):
@@ -121,9 +122,12 @@ def main():
     version = "0.1.0-beta.6" if EXACT_BETA6 else "0.1.0-beta.4"
     if expected["file"] != f"NomNomUwU-1.21.1-neoforge-{version}.jar":
         raise RuntimeError("CANDIDATE_NAME_MISMATCH")
-    if sum((SHARE_BETA6, OPTOUT_BETA6, REJOIN_BETA6, MILESTONE_BETA6, FULL_PARTNER_BETA6)) > 1:
+    if sum((CONTAINER_BETA6, SHARE_BETA6, OPTOUT_BETA6, REJOIN_BETA6, MILESTONE_BETA6, FULL_PARTNER_BETA6)) > 1:
         raise RuntimeError("SELECT_ONE_NARROW_BETA6_SCENARIO")
-    if FULL_PARTNER_BETA6:
+    if CONTAINER_BETA6:
+        from container_split_inputs import verify
+        verify()
+    elif FULL_PARTNER_BETA6:
         from full_partner_inputs import verify
         verify()
     elif MILESTONE_BETA6:

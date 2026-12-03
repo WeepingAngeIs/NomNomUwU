@@ -6,8 +6,9 @@ def connectedRejoinBeta6 = System.getenv('NOM_REJOIN_BETA6') == 'true'
 def connectedMilestoneBeta6 = System.getenv('NOM_MILESTONE_BETA6') == 'true'
 def connectedRestartBeta6 = System.getenv('NOM_RESTART_BETA6') == 'true'
 def connectedFullPartnerBeta6 = System.getenv('NOM_FULL_PARTNER_BETA6') == 'true'
-def connectedExactBeta6 = connectedShareBeta6 || connectedOptOutBeta6 || connectedRejoinBeta6 || connectedMilestoneBeta6 || connectedRestartBeta6 || connectedFullPartnerBeta6
-if ([connectedShareBeta6, connectedOptOutBeta6, connectedRejoinBeta6, connectedMilestoneBeta6, connectedRestartBeta6, connectedFullPartnerBeta6].count { it } > 1)
+def connectedContainerBeta6 = System.getenv('NOM_CONTAINER_SPLIT_BETA6') == 'true'
+def connectedExactBeta6 = connectedContainerBeta6 || connectedShareBeta6 || connectedOptOutBeta6 || connectedRejoinBeta6 || connectedMilestoneBeta6 || connectedRestartBeta6 || connectedFullPartnerBeta6
+if ([connectedContainerBeta6, connectedShareBeta6, connectedOptOutBeta6, connectedRejoinBeta6, connectedMilestoneBeta6, connectedRestartBeta6, connectedFullPartnerBeta6].count { it } > 1)
     throw new GradleException('Select one narrow beta.6 scenario.')
 def connectedProductionFile = connectedExactBeta6
         ? providers.provider { layout.projectDirectory.file('build/connected-inputs/NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar') }
@@ -88,6 +89,7 @@ def verifyConnectedRuntime = tasks.register('verifyConnectedRuntime') {
         systemProperty 'nomnomuwu.milestoneBeta6', connectedMilestoneBeta6.toString()
         systemProperty 'nomnomuwu.restartBeta6', connectedRestartBeta6.toString()
         systemProperty 'nomnomuwu.fullPartnerBeta6', connectedFullPartnerBeta6.toString()
+        systemProperty 'nomnomuwu.containerSplitBeta6', connectedContainerBeta6.toString()
         systemProperty 'nomnomuwu.connectedRoot', connectedRoot.absolutePath
         systemProperty 'nomnomuwu.connectedRole', role
         systemProperties.put('nomnomuwu.expectedJar', connectedProductionFile.map { it.asFile.absolutePath })

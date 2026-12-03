@@ -1,6 +1,47 @@
 # NomNomUwU verification and screenshot evidence
 
-## Current exact beta.6 full-partner split refusal scope
+## Current exact beta.6 ordinary container-meal split scope
+
+The user authorized one uncovered successful co-op split using an ordinary food
+with a container remainder, only if supported by existing rules. Work solo. No
+active run or equivalent proof exists at base 73067f492afb4a4fa8716015205c97be9f6c9736.
+Green run 47031321148 contains 358 original files. Retain every file byte-for-byte;
+all prior Bread, refusal, reconnect, heart, restart, UI and audio cases stay reused.
+
+Use only `[container-split-beta6]` on the existing approved isolated branch and
+standard free Ubuntu 24.04 two-client/dedicated-server fixture. Reuse the exact
+NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar: 131154 bytes, SHA-256
+de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879.
+Production a204225a735dfd34856cd4ecf87abc679a27674a / build 46939868842.
+Keep Minecraft 1.21.1, NeoForge 21.1.249, Corretto 21.0.13.1+2-LTS and all exact
+approved dependency pins. Compile only the separate companion. Check branch/head
+and active jobs before upload; stop at an existing-branch upload denial.
+
+Inspect only unmodified existing vanilla Mushroom Stew, Beetroot Soup and Rabbit
+Stew properties in that runtime. Select the first ordinary effect-free item with
+standard Item.finishUsingItem, equal valid food values and one non-edible bowl
+conversion. Record every inspection; if none qualifies, stop before attempting a
+meal and report the precise support blocker. Do not register a new food, alter a
+component or substitute the headless boxed-meal test item into this fixture.
+
+Fresh non-op Survival players both start hungry at 5 and saturation 0, Accept
+food ON. Giver has two legitimate separate one-item meal stacks; recipient is
+empty. One native sneak/use interaction must consume exactly one meal, give both
+half nutrition/saturation with the existing fractional remainder rule, and return
+exactly one bowl to giver inventory. Require no dropped duplicate, no fallback
+self-eating, full-slot/count/component conservation except the one designed
+food-to-bowl slot conversion, one first taste and co-op credit each, no heart.
+Open the actual J journal on both clients and compare received/rendered state
+with server. Six original hotbar/HUD/journal PNGs and three complete runtime
+proofs form one NomNomUwU-evidence artifact with all earlier originals. A support
+blocker has logs/results only and is not represented as a successful visual test.
+
+No production/UI/reward/rule changes, additional meal/control run, EMI substitute,
+local build/launch, TEST/live/PC use, paid runner, installs, new exposure, merge or
+release. Do not export saved worlds, player data, identities, secrets or raw logs.
+Historical scopes below remain provenance, not instructions to rerun them.
+
+## Completed exact beta.6 full-partner split refusal scope
 
 The user authorized one new ordinary co-op rejection boundary only. Exact beta.6
 already proves successful sharing, opt-out refusal, reconnect, first-heart earning
