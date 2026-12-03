@@ -52,12 +52,16 @@ import org.lwjgl.glfw.GLFW;
 public final class ConnectedClient {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
+    private static final boolean FULL_PARTNER_BETA6 = Boolean.getBoolean("nomnomuwu.fullPartnerBeta6");
     private static final boolean REJOIN_BETA6 = Boolean.getBoolean("nomnomuwu.rejoinBeta6");
     private static final boolean RESTART_BETA6 = RestartScope.ENABLED;
     private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6") || RESTART_BETA6;
-    private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6;
+    private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6 || FULL_PARTNER_BETA6;
     private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
     private static final String OPTOUT_MESSAGE = "This player has turned receiving meals off.";
+    private static final String FULL_PARTNER_MESSAGE = "Both players need room for half a meal.";
+    private static List<ItemStack> fullInventoryBaseline;
+    private static boolean fullPartnerEverUsingItem;
     private static final String MILESTONE_MESSAGE = "NomNomUwU: 1 food milestone reached! +1 permanent heart.";
     private static boolean documentedMilestoneMessage;
     private static boolean observedUsingItem;
@@ -102,7 +106,7 @@ public final class ConnectedClient {
     public static void receivedMessage(ClientChatReceivedEvent event) {
         if (!ENABLED || !(PREFERENCE_BETA6 || MILESTONE_BETA6) || finished) return;
         String message = event.getMessage().getString();
-        if (message.equals(OPTOUT_MESSAGE)) denialMessages++;
+        if (message.equals(FULL_PARTNER_BETA6 ? FULL_PARTNER_MESSAGE : OPTOUT_MESSAGE)) denialMessages++;
         if (message.startsWith("NomNomUwU: ") && (message.contains("food milestone")
                 || message.contains("Meals fed") || message.contains("Meals shared"))) rewardMessages++;
         if (message.equals(MILESTONE_MESSAGE)) documentedMilestoneMessage = true;
@@ -117,8 +121,8 @@ public final class ConnectedClient {
     @SubscribeEvent
     public static void render(RenderFrameEvent.Post event) {
         if (!ENABLED || finished) return;
-        if ((REJOIN_BETA6 || MILESTONE_BETA6) && drivingRejoinInput) return;
-        drivingRejoinInput = REJOIN_BETA6 || MILESTONE_BETA6;
+        if ((REJOIN_BETA6 || MILESTONE_BETA6 || FULL_PARTNER_BETA6) && drivingRejoinInput) return;
+        drivingRejoinInput = REJOIN_BETA6 || MILESTONE_BETA6 || FULL_PARTNER_BETA6;
         Minecraft minecraft = Minecraft.getInstance();
         try {
             if (!optionsSet && minecraft.options != null) {
@@ -158,6 +162,7 @@ public final class ConnectedClient {
             require((REJOIN_BETA6 && ROLE.equals("b") && expectedDisconnected)
                             || (minecraft.level != null && minecraft.player != null && minecraft.getConnection() != null),
                     "Client disconnected before completion");
+            if (FULL_PARTNER_BETA6) fullPartnerEverUsingItem |= minecraft.player.isUsingItem();
             if (command == null) {
                 require(System.nanoTime() - idleStarted < 240_000_000_000L, "Connected client command wait timed out");
                 Path next = ROOT.resolve("command-" + ROLE + ".json");
@@ -241,11 +246,11 @@ public final class ConnectedClient {
             facts.addProperty("useClicksIssued", clicks);
             advance(3);
         } else if (step == 3 && elapsed(400)) {
-            if (OPTOUT_BETA6) {
+            if (OPTOUT_BETA6 || FULL_PARTNER_BETA6) {
                 if (denialMessages == 0) return; // Wait for the actual server response within the existing command deadline.
                 require(denialMessages == 1 && rewardMessages == 0,
                         "Native use must receive exactly one production opt-out refusal and no reward message");
-                facts.addProperty("denialFeedback", OPTOUT_MESSAGE);
+                facts.addProperty("denialFeedback", FULL_PARTNER_BETA6 ? FULL_PARTNER_MESSAGE : OPTOUT_MESSAGE);
             }
             completeWithCapture(minecraft);
         }
@@ -1005,6 +1010,11 @@ public final class ConnectedClient {
             local.addProperty("breadItems", bread);
             facts.add("localMealState", local);
             if (PREFERENCE_BETA6) facts.add("rewardState", optOutRewardState(minecraft));
+            if (FULL_PARTNER_BETA6) {
+                if (fullInventoryBaseline == null) fullInventoryBaseline = InventoryObservation.copy(minecraft.player);
+                facts.add("fullInventory", InventoryObservation.observe(minecraft.player, fullInventoryBaseline));
+                facts.addProperty("everUsingItem", fullPartnerEverUsingItem);
+            }
             if (MILESTONE_BETA6) {
                 local.addProperty("health", minecraft.player.getHealth());
                 JsonObject inventory = new JsonObject();
@@ -1081,7 +1091,8 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", RESTART_BETA6 ? "exact-beta6-clean-restart-v1"
+        result.addProperty("suite", FULL_PARTNER_BETA6 ? "exact-beta6-full-partner-refusal-v1"
+                : RESTART_BETA6 ? "exact-beta6-clean-restart-v1"
                 : MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
                 : REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
                 : OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"

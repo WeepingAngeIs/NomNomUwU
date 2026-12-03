@@ -1,6 +1,44 @@
 # NomNomUwU verification and screenshot evidence
 
-## Current exact beta.6 clean-restart scope
+## Current exact beta.6 full-partner split refusal scope
+
+The user authorized one new ordinary co-op rejection boundary only. Exact beta.6
+already proves successful sharing, opt-out refusal, reconnect, first-heart earning
+and clean restart. Latest green run 47006782838, fixture
+8a9e5c6e67977dee329349a152a4ffe14fcb3534, contains 341 original evidence files.
+Preserve every file byte-for-byte; no prior case or active work may be repeated.
+Reconciliation found no native split-meal refusal with a full consenting partner.
+
+Use marker `[full-partner-beta6]` on the existing authorized isolated branch,
+standard free Ubuntu 24.04 Actions and the approved dedicated-server/two-client
+fixture. Reuse NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar without rebuilding:
+131154 bytes, SHA-256 de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879.
+Production a204225a735dfd34856cd4ecf87abc679a27674a / run 46939868842.
+Keep Minecraft 1.21.1, NeoForge 21.1.249, Java 21.0.13.1+2-LTS and all existing
+approved pins. Compile only the separate companion. Work solo; check head/active
+jobs before upload and stop at an existing-branch upload denial.
+
+Fresh non-op Survival giver has two Bread, hunger 5 and saturation 0; recipient has
+an empty inventory, hunger 20 and saturation 0. Both keep Accept food ON. Native
+sneak/use input targets the nearby recipient once. Fullness must be the only failed
+eligibility condition. Require the existing production feedback: Both players need
+room for half a meal. Do not call the meal handler or change any production rule.
+
+Before/after checks must preserve every inventory slot, count and component via
+read-only ItemStack copies/matches on server and both real clients. Hunger,
+saturation, half-nutrition remainder, discoveries, hearts, XP and co-op awards stay
+unchanged. The canceled real entity interaction is observed passively; no fallback
+item-use animation or completed food-consumption event may occur. Actual J journals
+must remain empty at 0/3 and Accept food ON. Six original HUD/journal captures,
+three complete packaged runtime proofs and all prior originals form one
+NomNomUwU-evidence artifact. No world/player files, identities, secrets, raw logs
+or unauthorized assets may be exported. No EMI without an exact approved binary.
+
+No feature/UI/reward changes, positive-meal control rerun, opt-out toggle, earning,
+restart, migration, local build/launch, TEST/live/PC use, paid runner, install,
+new exposure, merge or release. Historical scopes below do not authorize repeats.
+
+## Completed exact beta.6 clean-restart scope
 
 The user authorized one normal restart of this run's newly created disposable
 save, retaining the same player identities, to check the first permanent food
