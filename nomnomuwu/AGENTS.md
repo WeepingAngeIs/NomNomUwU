@@ -1,6 +1,50 @@
 # NomNomUwU verification and screenshot evidence
 
-## Current exact beta.6 recipient disconnect/rejoin scope
+## Current exact beta.6 ordinary-food milestone scope
+
+The user authorized only one core unique-food milestone through ordinary Survival
+intake. Exact beta.6 connected evidence reaches at most one unique food and zero
+bonus hearts; the older beta.3/beta.4 milestone evidence has different digests.
+Green run 46996834126, harness 1be8079b749cf40272512caa8f4f6ee9010750ac,
+closed the recipient reconnect boundary. Preserve its full 296-file bundle,
+including original nested failures, with all identities unchanged. Do not repeat
+shared meals, refusal, reconnect, cookbook layout/navigation or audio checks.
+
+Use marker `[food-milestone-beta6]` on the existing authorized isolated branch,
+standard free Ubuntu 24.04 runner and approved dedicated-server two-client fixture.
+Reuse NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar without rebuilding or repackaging:
+131154 bytes, SHA-256 de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879.
+Production source a204225a735dfd34856cd4ecf87abc679a27674a / run 46939868842.
+Keep Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21.0.13.1+2-LTS and all existing
+approved pins. Compile only the separate fixture; keep the production task guard.
+
+Fresh non-op Survival client A starts with hunger 1, two Bread, one Apple and two
+Carrots; both players have no discoveries or rewards. Native hotbar/use-key input
+consumes Bread, Apple, repeated Bread, Carrot, repeated Carrot while naturally
+looking away from players. Do not reseed progression or call production consumption,
+reward or snapshot setters. The repeat before the threshold remains at two unique
+foods; the first Carrot reaches the unchanged three-food threshold and grants one
+permanent heart (+2 maximum health, from 20 to 22). Repeated Carrot must retain
+three unique foods, one milestone key, one +2 modifier and one actual reward message.
+Current health remains 20, so the extra maximum-health heart is initially empty.
+
+Observe actual server Finish events, item conservation, unchanged default settings,
+per-player progress and real max-health attributes. Open the actual journal with J;
+require received snapshots/rendered Tried rows and local health/inventory to agree
+with the server. The second connected client must remain unchanged. Nine original
+journal/HUD captures, all three completed packaged runtime proofs and retained
+originals belong in the single NomNomUwU-evidence artifact. Ordinary first Bread
+and Apple have input/server results without separate captures; no headless proof
+is represented by screenshots. Do not export saved player/world data, identities,
+secrets or raw launcher logs.
+
+No production reward/UI/rule change, migration, new dependency, EMI substitute,
+server restart/crash recovery, full-pack balance claim, local build/launch,
+TEST/live/PC use, paid runner, install, exposure, merge or release. Work solo.
+Check branch head and active jobs before uploading; stop at a denied existing-
+branch upload. Historical sections below do not authorize repeating completed work.
+
+## Completed exact beta.6 recipient disconnect/rejoin scope
 
 The user authorized only one ordinary same-identity reconnect after native opt-out.
 Run 46991789010, fixture commit 59dfdf6cb709f0706f0b2e7ed2f4b6d2c0df40fa,

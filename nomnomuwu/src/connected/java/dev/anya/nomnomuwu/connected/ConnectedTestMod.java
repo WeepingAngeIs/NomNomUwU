@@ -27,6 +27,7 @@ public final class ConnectedTestMod {
             NeoForge.EVENT_BUS.addListener(ConnectedServer::started);
             NeoForge.EVENT_BUS.addListener(ConnectedServer::tick);
             NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, ConnectedServer::interacted);
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ConnectedServer::consumed);
         }
     }
 }

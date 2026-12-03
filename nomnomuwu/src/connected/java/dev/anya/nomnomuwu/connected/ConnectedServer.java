@@ -7,6 +7,7 @@ import dev.anya.nomnomuwu.FoodCatalog;
 import dev.anya.nomnomuwu.NomData;
 import dev.anya.nomnomuwu.NomNetwork;
 import dev.anya.nomnomuwu.NomProgress;
+import dev.anya.nomnomuwu.NomSettings;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
@@ -16,14 +17,17 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.Connection;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -31,6 +35,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -43,9 +48,11 @@ public final class ConnectedServer {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
     private static final boolean REJOIN_BETA6 = Boolean.getBoolean("nomnomuwu.rejoinBeta6");
+    private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6");
     private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6;
-    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6;
-    private static final String SUITE = REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
+    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
+    private static final String SUITE = MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
+            : REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
             : OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
             : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-beta4-visual-fix-v1";
     private static final List<String> MEAL_AWARDS = List.of("feed_1", "feed_10", "feed_50", "share_1", "share_10", "share_25");
@@ -56,6 +63,8 @@ public final class ConnectedServer {
     private static final JsonArray RESULTS = new JsonArray();
     private static final List<Step> STEPS = new ArrayList<>();
     private static final List<Integer> INTERACTION_TICKS = new ArrayList<>();
+    private static final JsonArray CONSUMPTIONS = new JsonArray();
+    private static JsonObject milestoneSettings;
     private static final long STARTED = System.nanoTime();
     private static MinecraftServer server;
     private static ServerPlayer a;
@@ -130,6 +139,18 @@ public final class ConnectedServer {
                 INTERACTION_TICKS.add(server.getTickCount());
             }
         }
+    }
+
+    /** Passive observation of vanilla completed eating, never a consumption invocation. */
+    public static void consumed(LivingEntityUseItemEvent.Finish event) {
+        if (!MILESTONE_BETA6 || finished || !(event.getEntity() instanceof ServerPlayer player)) return;
+        if (player != a && player != b) return;
+        JsonObject observed = new JsonObject();
+        observed.addProperty("role", role(player));
+        observed.addProperty("item", BuiltInRegistries.ITEM.getKey(event.getItem().getItem()).toString());
+        observed.addProperty("server_tick", server.getTickCount());
+        observed.addProperty("event", "LivingEntityUseItemEvent.Finish");
+        CONSUMPTIONS.add(observed);
     }
 
     public static void tick(ServerTickEvent.Post event) {
@@ -235,6 +256,16 @@ public final class ConnectedServer {
         command("tp NomFixtureB 2.5 81 0.5 90 0");
         hunger(5, 5);
         hold(EXACT_BETA6 ? Items.BREAD : Items.APPLE, EXACT_BETA6 ? 2 : 4);
+        if (MILESTONE_BETA6) {
+            milestoneSettings = NomData.get(server).settings().toJson();
+            require(milestoneSettings.equals(new NomSettings().toJson()), "Milestone settings must be unchanged production defaults");
+            hunger(1, 5);
+            a.getInventory().setItem(1, new ItemStack(Items.APPLE, 1));
+            a.getInventory().setItem(2, new ItemStack(Items.CARROT, 2));
+            a.containerMenu.broadcastChanges();
+            require(record(a).earnedMilestones.isEmpty() && record(b).earnedMilestones.isEmpty(),
+                    "Fresh milestone fixture must not contain a previous reward");
+        }
         if (PREFERENCE_BETA6) {
             require(NomData.get(server).settings().feedingEnabled, "Ordinary feeding must be enabled by the unchanged defaults");
             require(record(a).earnedAwards.isEmpty() && record(b).earnedAwards.isEmpty()
@@ -252,6 +283,7 @@ public final class ConnectedServer {
     }
 
     private static void buildSteps() {
+        if (MILESTONE_BETA6) { buildMilestoneSteps(); return; }
         if (REJOIN_BETA6) { buildRejoinSteps(); return; }
         if (OPTOUT_BETA6) { buildOptOutSteps(); return; }
         if (SHARE_BETA6) { buildShareSteps(); return; }
@@ -541,6 +573,138 @@ public final class ConnectedServer {
         result.addProperty("observer_connection_unchanged", true);
         result.addProperty("receiving_meals", NomProgress.allowFeeding(b));
         return result;
+    }
+
+    /** One unchanged default milestone, reached exclusively through ordinary self-eating. */
+    private static void buildMilestoneSteps() {
+        step("fresh-milestone-journal", () -> {}, "a", action("open_journal", "01-fresh-milestone-journal.png"),
+                () -> verifyMilestone(0, 1, 0, 0, true));
+        step("ordinary-first-bread", () -> {}, "a", eat(0, "minecraft:bread", 2, 1, 6, 0, null),
+                () -> verifyMilestone(1, 6, 1, 0, false));
+        step("ordinary-second-apple", () -> {}, "a", eat(1, "minecraft:apple", 1, 2, 10, 0, null),
+                () -> verifyMilestone(2, 10, 2, 0, false));
+        step("two-distinct-before-repeat", () -> {}, "a", action("open_journal", "02-two-distinct-before-repeat.png"),
+                () -> verifyMilestone(2, 10, 2, 0, true));
+        step("ordinary-repeated-bread", () -> {}, "a", eat(0, "minecraft:bread", 1, 2, 15, 0, "03-repeated-bread-health.png"),
+                () -> verifyMilestone(3, 15, 2, 0, false));
+        step("repeated-food-journal-unchanged", () -> {}, "a", action("open_journal", "04-repeated-food-journal.png"),
+                () -> verifyMilestone(3, 15, 2, 0, true));
+        step("ordinary-carrot-crosses-milestone", () -> {}, "a", eat(2, "minecraft:carrot", 2, 3, 18, 1, "05-milestone-health.png"),
+                () -> verifyMilestone(4, 18, 3, 1, false));
+        step("earned-heart-journal", () -> {}, "a", action("open_journal", "06-earned-heart-journal.png"),
+                () -> verifyMilestone(4, 18, 3, 1, true));
+        step("ordinary-repeated-carrot-no-second-reward", () -> {}, "a",
+                eat(2, "minecraft:carrot", 1, 3, 20, 1, "07-repeated-carrot-one-heart.png"),
+                () -> verifyMilestone(5, 20, 3, 1, false));
+        step("stable-one-heart-journal", () -> {}, "a", action("open_journal", "08-stable-one-heart-journal.png"),
+                () -> verifyMilestone(5, 20, 3, 1, true));
+        step("observer-progress-unchanged", () -> {}, "b", action("open_journal", "09-observer-progress-unchanged.png"), () -> {
+            assertMilestoneState(5, 20, 3, 1); clientMilestoneState(b, true);
+        });
+    }
+
+    private static JsonObject eat(int slot, String item, int before, int unique, int hunger, int hearts, String capture) {
+        JsonObject command = action("eat_food", capture);
+        command.addProperty("slot", slot);
+        command.addProperty("item", item);
+        command.addProperty("beforeCount", before);
+        command.addProperty("expectedUnique", unique);
+        command.addProperty("expectedHunger", hunger);
+        command.addProperty("expectedHearts", hearts);
+        return command;
+    }
+
+    private static void verifyMilestone(int eaten, int hunger, int unique, double hearts, boolean journal) {
+        assertMilestoneState(eaten, hunger, unique, hearts);
+        clientMilestoneState(a, journal);
+        if (!journal) {
+            JsonObject facts = pendingAck.getAsJsonObject("facts");
+            require(facts.get("ordinaryUseKey").getAsBoolean() && facts.get("observedUsingItem").getAsBoolean()
+                    && facts.get("naturalRaycastNotEntity").getAsBoolean() && facts.get("useActivations").getAsInt() == 1
+                    && facts.get("afterCount").getAsInt() == facts.get("beforeCount").getAsInt() - 1,
+                    "One completed ordinary use-key intake must consume one item");
+        }
+    }
+
+    private static void assertMilestoneState(int eaten, int hunger, int unique, double hearts) {
+        state(a, hunger, unique, hearts); state(b, 5, 0, 0);
+        require(milestoneSettings.equals(NomData.get(server).settings().toJson()),
+                "Production reward/configuration values changed during the milestone test");
+        require(networkInteractions == 0 && CONSUMPTIONS.size() == eaten,
+                "Only the expected ordinary intake events are permitted; no feeding or sharing");
+        List<String> order = List.of("minecraft:bread", "minecraft:apple", "minecraft:bread", "minecraft:carrot", "minecraft:carrot");
+        Set<String> expectedFoods = Set.copyOf(order.subList(0, eaten));
+        require(record(a).discoveredFoods.equals(expectedFoods), "Authoritative distinct-food set differs from actual intake");
+        for (int i = 0; i < eaten; i++) {
+            JsonObject event = CONSUMPTIONS.get(i).getAsJsonObject();
+            require(event.get("role").getAsString().equals("a") && event.get("item").getAsString().equals(order.get(i)),
+                    "Unexpected completed eating event or player");
+        }
+        int bread = 2 - (eaten >= 1 ? 1 : 0) - (eaten >= 3 ? 1 : 0);
+        int apple = eaten >= 2 ? 0 : 1;
+        int carrot = 2 - (eaten >= 4 ? 1 : 0) - (eaten >= 5 ? 1 : 0);
+        require(itemCount(a, Items.BREAD) == bread && itemCount(a, Items.APPLE) == apple
+                && itemCount(a, Items.CARROT) == carrot, "Ordinary intake inventory conservation failed");
+        near(a.getHealth(), 20, "Eating changes max health, not current health");
+        near(a.getAttribute(Attributes.MAX_HEALTH).getBaseValue(), 20, "Original max-health base value");
+        AttributeModifier modifier = a.getAttribute(Attributes.MAX_HEALTH).getModifier(NomProgress.HEARTS_MODIFIER);
+        if (hearts == 0) require(modifier == null, "A repeated food must not create an early heart modifier");
+        else require(modifier != null && modifier.amount() == 2
+                        && modifier.operation() == AttributeModifier.Operation.ADD_VALUE,
+                "The milestone must apply exactly one +2 max-health modifier");
+        require(record(a).earnedMilestones.equals(hearts == 0 ? Set.of() : Set.of("milestone:0")),
+                "The existing milestone must be earned exactly once");
+        near(record(a).earnedHearts, hearts, "Stored earned hearts");
+        for (ServerPlayer player : List.of(a, b)) {
+            require(!player.isCreative() && !player.isSpectator() && !player.hasPermissions(2),
+                    "Milestone intake requires ordinary non-operator Survival players");
+            require(record(player).earnedAwards.isEmpty() && record(player).foodsFed == 0
+                    && record(player).foodsShared == 0 && record(player).sharesReceived == 0
+                    && record(player).feedingsReceived == 0 && record(player).halfNutritionRemainder == 0,
+                    "Self-eating must not mutate cooperative rewards or counters");
+        }
+    }
+
+    private static void clientMilestoneState(ServerPlayer player, boolean journal) {
+        JsonObject facts = pendingAck.getAsJsonObject("facts");
+        JsonObject local = facts.getAsJsonObject("localMealState");
+        require(local != null && local.get("hunger").getAsInt() == player.getFoodData().getFoodLevel(),
+                "Client ordinary-intake hunger must agree with server");
+        near(local.get("saturation").getAsDouble(), player.getFoodData().getSaturationLevel(), "Client intake saturation");
+        near(local.get("maxHealth").getAsDouble(), player.getMaxHealth(), "Client max health");
+        near(local.get("health").getAsDouble(), player.getHealth(), "Client current health");
+        for (Item item : List.of(Items.BREAD, Items.APPLE, Items.CARROT)) {
+            String id = BuiltInRegistries.ITEM.getKey(item).toString();
+            require(local.getAsJsonObject("foodInventory").get(id).getAsInt() == itemCount(player, item),
+                    "Client ordinary food inventory must agree with server");
+        }
+        require(facts.get("milestoneRewardMessages").getAsInt() == (record(player).earnedHearts == 0 ? 0 : 1),
+                "The client must receive exactly one documented reward message at the milestone");
+        JsonObject snapshot = facts.getAsJsonObject("serverSnapshot");
+        var expected = NomProgress.snapshot(player);
+        require(snapshot != null && snapshot.get("triedCount").getAsInt() == expected.discoveredFoods()
+                && snapshot.get("progressCount").getAsInt() == expected.effectiveFoods()
+                && snapshot.get("nextMilestone").getAsInt() == expected.nextMilestoneFoods()
+                && snapshot.get("foodsToNext").getAsInt() == expected.foodsToNextMilestone(),
+                "Received production progress must agree with authoritative milestone state");
+        near(snapshot.get("earnedHearts").getAsDouble(), expected.bonusHearts(), "Received milestone heart count");
+        if (journal) {
+            JsonObject book = facts.getAsJsonObject("actualBook");
+            require(book != null && book.get("tab").getAsInt() == 0 && book.get("rowCount").getAsInt() == expected.discoveredFoods()
+                    && book.get("snapshotMatchesReceived").getAsBoolean(), "Actual Tried page must show server progress");
+            Set<String> tried = book.getAsJsonArray("triedFoodIds").asList().stream().map(e -> e.getAsString())
+                    .collect(java.util.stream.Collectors.toSet());
+            require(tried.equals(record(player).discoveredFoods), "Actual Tried rows differ from server discoveries");
+        }
+    }
+
+    private static int itemCount(ServerPlayer player, Item item) {
+        int total = 0;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack.is(item)) total += stack.getCount();
+        }
+        return total;
     }
 
     /** One rejected ordinary feed; the exact-build positive meal is retained, never repeated. */
@@ -891,6 +1055,7 @@ public final class ConnectedServer {
     }
 
     private static void assertFinalState() {
+        if (MILESTONE_BETA6) { assertMilestoneState(5, 20, 3, 1); return; }
         if (REJOIN_BETA6) {
             require(optOutConfirmed && recipientDepartures == 1 && recipientRejoins == 1 && recipientPresent
                             && recipientNewConnection && networkInteractions == 0,
@@ -929,7 +1094,7 @@ public final class ConnectedServer {
             result.addProperty("shares_received", record(player).sharesReceived);
             result.addProperty("feedings_received", record(player).feedingsReceived);
         }
-        if (PREFERENCE_BETA6) {
+        if (PREFERENCE_BETA6 || MILESTONE_BETA6) {
             JsonArray awards = new JsonArray(), milestones = new JsonArray();
             record(player).earnedAwards.stream().sorted().forEach(awards::add);
             record(player).earnedMilestones.stream().sorted().forEach(milestones::add);
@@ -939,6 +1104,21 @@ public final class ConnectedServer {
             result.addProperty("experience_level", player.experienceLevel);
             result.addProperty("experience_total", player.totalExperience);
             result.addProperty("experience_progress", player.experienceProgress);
+        }
+        if (MILESTONE_BETA6) {
+            result.addProperty("health", player.getHealth());
+            result.addProperty("max_health_base", player.getAttribute(Attributes.MAX_HEALTH).getBaseValue());
+            result.addProperty("earned_hearts", record(player).earnedHearts);
+            result.addProperty("survival", !player.isCreative() && !player.isSpectator());
+            result.addProperty("operator", player.hasPermissions(2));
+            JsonObject inventory = new JsonObject();
+            for (Item item : List.of(Items.BREAD, Items.APPLE, Items.CARROT))
+                inventory.addProperty(BuiltInRegistries.ITEM.getKey(item).toString(), itemCount(player, item));
+            result.add("food_inventory", inventory);
+            AttributeModifier modifier = player.getAttribute(Attributes.MAX_HEALTH).getModifier(NomProgress.HEARTS_MODIFIER);
+            result.addProperty("food_hearts_modifier_present", modifier != null);
+            result.addProperty("food_hearts_modifier_amount", modifier == null ? 0 : modifier.amount());
+            result.addProperty("food_hearts_modifier_operation", modifier == null ? "none" : modifier.operation().toString());
         }
         return result;
     }
@@ -958,6 +1138,11 @@ public final class ConnectedServer {
         result.addProperty("real_network_interactions", networkInteractions);
         result.add("scenarios", RESULTS.deepCopy());
         if (REJOIN_BETA6) result.add("rejoin", rejoinState());
+        if (MILESTONE_BETA6) {
+            result.add("ordinary_consumptions", CONSUMPTIONS.deepCopy());
+            result.add("unchanged_production_settings", milestoneSettings.deepCopy());
+            result.addProperty("ordinary_consumption_count", CONSUMPTIONS.size());
+        }
         write(ROOT.resolve("server-result.json"), result);
     }
 

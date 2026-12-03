@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -52,9 +53,13 @@ public final class ConnectedClient {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
     private static final boolean REJOIN_BETA6 = Boolean.getBoolean("nomnomuwu.rejoinBeta6");
+    private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6");
     private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6;
-    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6;
+    private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
     private static final String OPTOUT_MESSAGE = "This player has turned receiving meals off.";
+    private static final String MILESTONE_MESSAGE = "NomNomUwU: 1 food milestone reached! +1 permanent heart.";
+    private static boolean documentedMilestoneMessage;
+    private static boolean observedUsingItem;
     private static int denialMessages;
     private static int rewardMessages;
     private static final String ROLE = System.getProperty("nomnomuwu.connectedRole", "");
@@ -94,11 +99,12 @@ public final class ConnectedClient {
     /** Observe actual server feedback; retain only public fixture counters, never arbitrary chat. */
     @SubscribeEvent
     public static void receivedMessage(ClientChatReceivedEvent event) {
-        if (!ENABLED || !PREFERENCE_BETA6 || finished) return;
+        if (!ENABLED || !(PREFERENCE_BETA6 || MILESTONE_BETA6) || finished) return;
         String message = event.getMessage().getString();
         if (message.equals(OPTOUT_MESSAGE)) denialMessages++;
         if (message.startsWith("NomNomUwU: ") && (message.contains("food milestone")
                 || message.contains("Meals fed") || message.contains("Meals shared"))) rewardMessages++;
+        if (message.equals(MILESTONE_MESSAGE)) documentedMilestoneMessage = true;
     }
 
     @SubscribeEvent
@@ -110,8 +116,8 @@ public final class ConnectedClient {
     @SubscribeEvent
     public static void render(RenderFrameEvent.Post event) {
         if (!ENABLED || finished) return;
-        if (REJOIN_BETA6 && drivingRejoinInput) return;
-        drivingRejoinInput = REJOIN_BETA6;
+        if ((REJOIN_BETA6 || MILESTONE_BETA6) && drivingRejoinInput) return;
+        drivingRejoinInput = REJOIN_BETA6 || MILESTONE_BETA6;
         Minecraft minecraft = Minecraft.getInstance();
         try {
             if (!optionsSet && minecraft.options != null) {
@@ -176,6 +182,7 @@ public final class ConnectedClient {
                     "Connected client command timed out: " + text(command, "action", "unknown") + " step " + step);
             switch (text(command, "action", "")) {
                 case "interact" -> interact(minecraft);
+                case "eat_food" -> eatFood(minecraft);
                 case "capture_world" -> captureWorld(minecraft);
                 case "meal_state" -> mealState(minecraft);
                 case "open_journal" -> openJournal(minecraft);
@@ -251,6 +258,61 @@ public final class ConnectedClient {
         }
         aim(minecraft, requiredPlayer(minecraft), false);
         if (step == 1 && elapsed(700)) completeWithCapture(minecraft);
+    }
+
+    /** Hold/release the ordinary use key while naturally looking away from every player. */
+    private static void eatFood(Minecraft minecraft) throws Exception {
+        require(MILESTONE_BETA6 && ROLE.equals("a"), "Ordinary food input is limited to the milestone eater");
+        int slot = number(command, "slot", -1);
+        int before = number(command, "beforeCount", -1);
+        require(slot >= 0 && slot < 3 && before >= 1 && before <= 2, "Invalid ordinary food fixture input");
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            setKey(minecraft.options.keyShift, false);
+            KeyMapping.click(minecraft.options.keyHotbarSlots[slot].getKey());
+            observedUsingItem = false;
+            advance(1);
+        }
+        aim(minecraft, requiredPlayer(minecraft), true);
+        if (step == 1 && elapsed(500)) {
+            ItemStack held = minecraft.player.getMainHandItem();
+            if (minecraft.player.getInventory().selected != slot || held.getCount() != before) return;
+            require(BuiltInRegistries.ITEM.getKey(held.getItem()).toString().equals(text(command, "item", "")),
+                    "Expected ordinary food must reach the client hand through its hotbar key");
+            require(minecraft.screen == null && !(minecraft.hitResult instanceof EntityHitResult)
+                    && minecraft.player.canEat(false) && !minecraft.player.isCreative() && !minecraft.player.isSpectator(),
+                    "Eating requires a hungry Survival player, world input and no targeted entity");
+            facts.addProperty("naturalRaycastNotEntity", true);
+            facts.addProperty("ordinaryUseKey", true);
+            facts.addProperty("useActivations", 1);
+            facts.addProperty("item", text(command, "item", ""));
+            facts.addProperty("beforeCount", before);
+            advance(2);
+            setKey(minecraft.options.keyUse, true);
+            KeyMapping.click(minecraft.options.keyUse.getKey());
+        } else if (step == 2) {
+            observedUsingItem |= minecraft.player.isUsingItem();
+            int current = minecraft.player.getInventory().getItem(slot).getCount();
+            if (current == before) return;
+            setKey(minecraft.options.keyUse, false);
+            require(observedUsingItem && current == before - 1, "Ordinary eating must complete once before release");
+            facts.addProperty("observedUsingItem", observedUsingItem);
+            facts.addProperty("afterCount", current);
+            CHECKS.put("ordinaryEatingThroughUseKey", true);
+            advance(3);
+        } else if (step == 3 && elapsed(700)) {
+            if (minecraft.player.isUsingItem()) return;
+            JsonObject snapshot = latest().getAsJsonObject("player");
+            int hearts = number(command, "expectedHearts", -1);
+            if (snapshot == null || snapshot.get("triedCount").getAsInt() != number(command, "expectedUnique", -1)
+                    || snapshot.get("earnedHearts").getAsDouble() != hearts
+                    || minecraft.player.getMaxHealth() != 20 + hearts * 2
+                    || minecraft.player.getFoodData().getFoodLevel() != number(command, "expectedHunger", -1)
+                    || rewardMessages != hearts) return;
+            require(hearts == 0 || documentedMilestoneMessage, "Actual milestone notification must match the documented reward");
+            addSnapshotFacts();
+            completeWithCapture(minecraft);
+        }
     }
 
     private static void captureWorld(Minecraft minecraft) throws Exception {
@@ -785,6 +847,35 @@ public final class ConnectedClient {
 
     private static void addSnapshotFacts() throws Exception {
         JsonObject snapshot = latest();
+        if (MILESTONE_BETA6 && Minecraft.getInstance().screen instanceof NomJournalScreen screen) {
+            JsonObject rendered = ((JsonObject) instanceField(screen, "snapshot")).deepCopy();
+            require(rendered.getAsJsonObject("player").equals(snapshot.getAsJsonObject("player")),
+                    "Milestone book must use the current received production snapshot");
+            snapshot = rendered;
+            List<?> rows = (List<?>) instanceField(screen, "rows");
+            int unique = snapshot.getAsJsonObject("player").get("triedCount").getAsInt();
+            require((int) instanceField(screen, "tab") == 0 && rows.size() == unique,
+                    "Actual Tried page must contain one row per server-discovered food");
+            JsonArray tried = new JsonArray(), visibleRows = new JsonArray();
+            for (Object row : rows) {
+                String id = (String) recordValue(row, "itemId");
+                String subtitle = (String) recordValue(row, "subtitle");
+                require(subtitle.contains("Tasted"), "Visible Tried food row must be marked Tasted");
+                tried.add(id);
+                JsonObject visible = new JsonObject();
+                visible.addProperty("item", id);
+                visible.addProperty("title", (String) recordValue(row, "title"));
+                visible.addProperty("subtitle", subtitle);
+                visibleRows.add(visible);
+            }
+            JsonObject book = new JsonObject();
+            book.addProperty("tab", 0);
+            book.addProperty("rowCount", rows.size());
+            book.add("triedFoodIds", tried);
+            book.add("visibleRows", visibleRows);
+            book.addProperty("snapshotMatchesReceived", true);
+            facts.add("actualBook", book);
+        }
         if (SHARE_BETA6) {
             Screen screen = Minecraft.getInstance().screen;
             require(screen instanceof NomJournalScreen, "Actual journal required for received meal snapshot");
@@ -891,6 +982,22 @@ public final class ConnectedClient {
             local.addProperty("breadItems", bread);
             facts.add("localMealState", local);
             if (PREFERENCE_BETA6) facts.add("rewardState", optOutRewardState(minecraft));
+            if (MILESTONE_BETA6) {
+                local.addProperty("health", minecraft.player.getHealth());
+                JsonObject inventory = new JsonObject();
+                for (var item : List.of(Items.BREAD, Items.APPLE, Items.CARROT)) {
+                    int total = 0;
+                    for (int slot = 0; slot < minecraft.player.getInventory().getContainerSize(); slot++) {
+                        ItemStack stack = minecraft.player.getInventory().getItem(slot);
+                        if (stack.is(item)) total += stack.getCount();
+                    }
+                    inventory.addProperty(BuiltInRegistries.ITEM.getKey(item).toString(), total);
+                }
+                local.add("foodInventory", inventory);
+                facts.addProperty("milestoneRewardMessages", rewardMessages);
+                facts.addProperty("documentedMilestoneMessage", documentedMilestoneMessage);
+                if (documentedMilestoneMessage) facts.addProperty("milestoneRewardText", MILESTONE_MESSAGE);
+            }
         }
         String filename = text(command, "capture", "");
         if (filename.isEmpty()) { acknowledge(minecraft); return; }
@@ -951,7 +1058,8 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
+        result.addProperty("suite", MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
+                : REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
                 : OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
                 : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-visual-fix-v2");
         result.addProperty("role", ROLE);
