@@ -53,7 +53,8 @@ public final class ConnectedClient {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
     private static final boolean REJOIN_BETA6 = Boolean.getBoolean("nomnomuwu.rejoinBeta6");
-    private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6");
+    private static final boolean RESTART_BETA6 = RestartScope.ENABLED;
+    private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6") || RESTART_BETA6;
     private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6;
     private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
     private static final String OPTOUT_MESSAGE = "This player has turned receiving meals off.";
@@ -64,7 +65,7 @@ public final class ConnectedClient {
     private static int rewardMessages;
     private static final String ROLE = System.getProperty("nomnomuwu.connectedRole", "");
     private static final boolean ENABLED = ROLE.equals("a") || ROLE.equals("b");
-    private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot", "."));
+    private static final Path ROOT = RestartScope.sharedRoot();
     private static final String NAME = ROLE.equals("a") ? "NomFixtureA" : "NomFixtureB";
     private static final String OTHER = ROLE.equals("a") ? "NomFixtureB" : "NomFixtureA";
     private static final long STARTED = System.nanoTime();
@@ -183,6 +184,7 @@ public final class ConnectedClient {
             switch (text(command, "action", "")) {
                 case "interact" -> interact(minecraft);
                 case "eat_food" -> eatFood(minecraft);
+                case "restart_health" -> restartHealth(minecraft);
                 case "capture_world" -> captureWorld(minecraft);
                 case "meal_state" -> mealState(minecraft);
                 case "open_journal" -> openJournal(minecraft);
@@ -304,12 +306,33 @@ public final class ConnectedClient {
             if (minecraft.player.isUsingItem()) return;
             JsonObject snapshot = latest().getAsJsonObject("player");
             int hearts = number(command, "expectedHearts", -1);
+            int expectedMessages = number(command, "expectedRewardMessages", hearts);
             if (snapshot == null || snapshot.get("triedCount").getAsInt() != number(command, "expectedUnique", -1)
                     || snapshot.get("earnedHearts").getAsDouble() != hearts
                     || minecraft.player.getMaxHealth() != 20 + hearts * 2
                     || minecraft.player.getFoodData().getFoodLevel() != number(command, "expectedHunger", -1)
-                    || rewardMessages != hearts) return;
-            require(hearts == 0 || documentedMilestoneMessage, "Actual milestone notification must match the documented reward");
+                    || rewardMessages != expectedMessages) return;
+            require(expectedMessages == 0 || documentedMilestoneMessage, "Actual milestone notification must match the documented reward");
+            addSnapshotFacts();
+            completeWithCapture(minecraft);
+        }
+    }
+
+    private static void restartHealth(Minecraft minecraft) throws Exception {
+        require(RESTART_BETA6 && RestartScope.PHASE.equals("restored"), "Health capture is scoped to the restored fixture");
+        if (step == 0) {
+            if (!closeAllScreens(minecraft)) return;
+            facts.addProperty("quietHudStartTick", minecraft.level.getGameTime());
+            advance(1);
+        }
+        aim(minecraft, requiredPlayer(minecraft), true);
+        long ticks = minecraft.level.getGameTime() - facts.get("quietHudStartTick").getAsLong();
+        int wanted = number(command, "quietTicks", 240);
+        require(wanted >= 20 && wanted <= 240, "HUD settling interval outside fixture bounds");
+        if (step == 1 && ticks >= wanted) {
+            require(!minecraft.player.isUsingItem() && rewardMessages == 0,
+                    "Restored health view must not have replayed or created any reward");
+            facts.addProperty("quietHudTicks", ticks);
             addSnapshotFacts();
             completeWithCapture(minecraft);
         }
@@ -749,8 +772,8 @@ public final class ConnectedClient {
         writeResult(true);
         finished = true;
         System.out.println("NOMNOMUWU_CONNECTED_CLIENT_PASS role=" + ROLE + " captures=" + CAPTURES.size());
-        // Keep both genuine network connections alive until the supervisor has
-        // collected all three completed results and terminates disposable JVMs.
+        if (RESTART_BETA6) minecraft.stop(); // Normal client shutdown, after all proof/ack files are complete.
+        // Historical non-restart modes keep connections alive until their supervisor finishes.
     }
 
     private static boolean ensureJournal(Minecraft minecraft) {
@@ -1058,11 +1081,13 @@ public final class ConnectedClient {
 
     private static void writeResult(boolean passed) throws IOException {
         JsonObject result = new JsonObject();
-        result.addProperty("suite", MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
+        result.addProperty("suite", RESTART_BETA6 ? "exact-beta6-clean-restart-v1"
+                : MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
                 : REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
                 : OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
                 : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-visual-fix-v2");
         result.addProperty("role", ROLE);
+        if (RESTART_BETA6) result.addProperty("restart_phase", RestartScope.PHASE);
         result.addProperty("passed", passed);
         result.addProperty("status", passed ? "passed" : finished ? "failed" : "running");
         result.addProperty("ready", ready);

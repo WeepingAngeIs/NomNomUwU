@@ -33,10 +33,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
@@ -48,10 +50,13 @@ public final class ConnectedServer {
     private static final boolean SHARE_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6");
     private static final boolean OPTOUT_BETA6 = Boolean.getBoolean("nomnomuwu.optOutBeta6");
     private static final boolean REJOIN_BETA6 = Boolean.getBoolean("nomnomuwu.rejoinBeta6");
-    private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6");
+    private static final boolean RESTART_BETA6 = RestartScope.ENABLED;
+    private static final boolean RESTORED = RESTART_BETA6 && RestartScope.PHASE.equals("restored");
+    private static final boolean MILESTONE_BETA6 = Boolean.getBoolean("nomnomuwu.milestoneBeta6") || RESTART_BETA6;
     private static final boolean PREFERENCE_BETA6 = OPTOUT_BETA6 || REJOIN_BETA6;
     private static final boolean EXACT_BETA6 = SHARE_BETA6 || PREFERENCE_BETA6 || MILESTONE_BETA6;
-    private static final String SUITE = MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
+    private static final String SUITE = RESTART_BETA6 ? "exact-beta6-clean-restart-v1"
+            : MILESTONE_BETA6 ? "exact-beta6-ordinary-food-milestone-v1"
             : REJOIN_BETA6 ? "exact-beta6-recipient-rejoin-v1"
             : OPTOUT_BETA6 ? "exact-beta6-recipient-optout-v1"
             : SHARE_BETA6 ? "exact-beta6-one-shared-bread-v1" : "connected-clients-beta4-visual-fix-v1";
@@ -59,12 +64,17 @@ public final class ConnectedServer {
     private static JsonObject optOutBaselineA;
     private static JsonObject optOutBaselineB;
     private static boolean optOutConfirmed;
-    private static final Path ROOT = Path.of(System.getProperty("nomnomuwu.connectedRoot"));
+    private static final Path ROOT = RestartScope.sharedRoot();
     private static final JsonArray RESULTS = new JsonArray();
     private static final List<Step> STEPS = new ArrayList<>();
     private static final List<Integer> INTERACTION_TICKS = new ArrayList<>();
     private static final JsonArray CONSUMPTIONS = new JsonArray();
     private static JsonObject milestoneSettings;
+    private static JsonObject restartPrivate;
+    private static boolean progressLoadedBeforeLogin;
+    private static boolean restartIdentitiesMatched;
+    private static boolean restartWorldMatched;
+    private static boolean normalStopRequested;
     private static final long STARTED = System.nanoTime();
     private static MinecraftServer server;
     private static ServerPlayer a;
@@ -104,6 +114,8 @@ public final class ConnectedServer {
             require(server.getPlayerList().getPlayers().isEmpty(), "Disposable world must start empty");
             Files.createDirectories(ROOT);
             ConnectedRuntimeProof.checkpoint("dedicated-server-started");
+            if (RESTORED) restoreBeforeLogin();
+            else {
             command("gamerule doMobSpawning false");
             command("gamerule doDaylightCycle false");
             command("gamerule doWeatherCycle false");
@@ -120,6 +132,7 @@ public final class ConnectedServer {
                 for (int y = 81; y <= 85; y++)
                     server.overworld().setBlockAndUpdate(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState());
             }
+            }
             JsonObject ready = new JsonObject();
             ready.addProperty("status", "ready");
             ready.addProperty("world", "disposable-generated-fixture");
@@ -128,6 +141,50 @@ public final class ConnectedServer {
         } catch (Throwable failure) {
             fail(failure);
         }
+    }
+
+    public static void stopped(ServerStoppedEvent event) {
+        if (!RESTART_BETA6 || event.getServer() != server) return;
+        try {
+            JsonObject stopped = new JsonObject();
+            stopped.addProperty("restart_phase", RestartScope.PHASE);
+            stopped.addProperty("normal_stop_requested", normalStopRequested);
+            stopped.addProperty("entry_point", "vanilla stop command");
+            stopped.addProperty("server_stopped_event", true);
+            stopped.addProperty("scenario_complete", finishA != 0 && finishB != 0 && stepIndex == STEPS.size());
+            write(ROOT.resolve("server-stopped.json"), stopped);
+        } catch (IOException ignored) { System.err.println("NOMNOMUWU_CONNECTED_STOP_PROOF_FAIL"); }
+    }
+
+    private static void restoreBeforeLogin() throws IOException {
+        Path world = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        require(Files.isRegularFile(world.resolve("data/nomnomuwu.dat")), "Saved production data must exist before restart login");
+        restartPrivate = JsonParser.parseString(Files.readString(ROOT.getParent().resolve("restart-private.json"))).getAsJsonObject();
+        require(restartPrivate.get("run").getAsString().equals(System.getenv("GITHUB_RUN_ID"))
+                && restartPrivate.get("commit").getAsString().equals(System.getenv("GITHUB_SHA")),
+                "Only this hosted run's newly created disposable save may be reopened");
+        require(world.toString().equals(restartPrivate.get("private_world_path").getAsString())
+                && server.overworld().getSeed() == restartPrivate.get("private_world_seed").getAsLong(),
+                "Restart must reopen the exact same disposable world");
+        restartWorldMatched = true;
+        milestoneSettings = NomData.get(server).settings().toJson();
+        require(milestoneSettings.equals(restartPrivate.getAsJsonObject("settings"))
+                && milestoneSettings.equals(new NomSettings().toJson()), "Saved production settings must load unchanged");
+        for (String role : List.of("a", "b")) {
+            UUID id = UUID.fromString(restartPrivate.getAsJsonObject("private_identities").get(role).getAsString());
+            NomData.PlayerRecord loaded = NomData.get(server).player(id);
+            JsonObject expected = restartPrivate.getAsJsonObject("state_" + role);
+            Set<String> foods = expected.getAsJsonArray("tried_food_ids").asList().stream().map(e -> e.getAsString())
+                    .collect(java.util.stream.Collectors.toSet());
+            Set<String> awards = expected.getAsJsonArray("earned_milestones").asList().stream().map(e -> e.getAsString())
+                    .collect(java.util.stream.Collectors.toSet());
+            require(loaded.introduced && loaded.discoveredFoods.equals(foods) && loaded.earnedMilestones.equals(awards)
+                    && loaded.earnedHearts == expected.get("earned_hearts").getAsDouble()
+                    && loaded.grantedHearts == 0 && loaded.progressOffset == 0,
+                    "Production progress must already be restored from disk before any player logs in");
+        }
+        progressLoadedBeforeLogin = true;
+        ConnectedRuntimeProof.checkpoint("saved-production-progress-loaded-before-login");
     }
 
     public static void interacted(PlayerInteractEvent.EntityInteract event) {
@@ -238,6 +295,17 @@ public final class ConnectedServer {
     }
 
     private static void preparePlayers() throws ReflectiveOperationException {
+        if (RESTORED) {
+            require(progressLoadedBeforeLogin && restartWorldMatched, "Saved state must load before players rejoin");
+            require(a.getUUID().toString().equals(restartPrivate.getAsJsonObject("private_identities").get("a").getAsString())
+                    && b.getUUID().toString().equals(restartPrivate.getAsJsonObject("private_identities").get("b").getAsString()),
+                    "Both reopened clients must retain the original disposable player identities");
+            restartIdentitiesMatched = true;
+            require(publicState(a).equals(restartPrivate.getAsJsonObject("state_a"))
+                    && publicState(b).equals(restartPrivate.getAsJsonObject("state_b")),
+                    "Login must restore the saved actual health, inventory and progress without fixture setup");
+            return; // No teleport, inventory/hunger reset, settings update or progression call after restart.
+        }
         require(record(a).discoveredFoods.isEmpty() && record(b).discoveredFoods.isEmpty(),
                 "Fixture players must have no prior food discoveries");
         require(record(a).bonusHearts() == 0 && record(b).bonusHearts() == 0,
@@ -261,7 +329,7 @@ public final class ConnectedServer {
             require(milestoneSettings.equals(new NomSettings().toJson()), "Milestone settings must be unchanged production defaults");
             hunger(1, 5);
             a.getInventory().setItem(1, new ItemStack(Items.APPLE, 1));
-            a.getInventory().setItem(2, new ItemStack(Items.CARROT, 2));
+            a.getInventory().setItem(2, new ItemStack(Items.CARROT, RESTART_BETA6 ? 1 : 2));
             a.containerMenu.broadcastChanges();
             require(record(a).earnedMilestones.isEmpty() && record(b).earnedMilestones.isEmpty(),
                     "Fresh milestone fixture must not contain a previous reward");
@@ -283,6 +351,7 @@ public final class ConnectedServer {
     }
 
     private static void buildSteps() {
+        if (RESTART_BETA6) { buildRestartSteps(); return; }
         if (MILESTONE_BETA6) { buildMilestoneSteps(); return; }
         if (REJOIN_BETA6) { buildRejoinSteps(); return; }
         if (OPTOUT_BETA6) { buildOptOutSteps(); return; }
@@ -575,6 +644,108 @@ public final class ConnectedServer {
         return result;
     }
 
+    private static void buildRestartSteps() {
+        if (!RESTORED) {
+            step("seed-ordinary-bread", () -> {}, "a", eat(0, "minecraft:bread", 2, 1, 6, 0, null),
+                    () -> verifyRestart(1, false, true));
+            step("seed-ordinary-apple", () -> {}, "a", eat(1, "minecraft:apple", 1, 2, 10, 0, null),
+                    () -> verifyRestart(2, false, true));
+            step("seed-ordinary-carrot", () -> {}, "a", eat(2, "minecraft:carrot", 1, 3, 13, 1, null),
+                    () -> verifyRestart(3, false, true));
+            step("earned-heart-before-normal-stop", () -> {}, "a",
+                    action("open_journal", "01-earned-heart-before-stop.png"), () -> verifyRestart(3, true, false));
+            return;
+        }
+        step("restored-journal-before-intake", () -> {}, "a",
+                action("open_journal", "02-restored-journal.png"), () -> verifyRestart(0, true, false));
+        JsonObject health = action("restart_health", "03-restored-health.png");
+        health.addProperty("quietTicks", 240);
+        step("restored-health-before-intake", () -> {}, "a", health, () -> verifyRestart(0, false, false));
+        JsonObject repeat = eat(0, "minecraft:bread", 1, 3, 18, 1, "04-restored-repeated-bread.png");
+        repeat.addProperty("expectedRewardMessages", 0);
+        step("restored-previous-food-no-second-award", () -> {}, "a", repeat, () -> verifyRestart(1, false, true));
+        step("restored-journal-after-repeat", () -> {}, "a",
+                action("open_journal", "05-restored-journal-after-repeat.png"), () -> verifyRestart(1, true, false));
+        step("restored-observer-unchanged", () -> {}, "b",
+                action("open_journal", "06-restored-observer-unchanged.png"), () -> {
+                    assertRestartState(1); clientMilestoneState(b, true);
+                });
+    }
+
+    private static void verifyRestart(int eaten, boolean journal, boolean intake) {
+        assertRestartState(eaten);
+        clientMilestoneState(a, journal);
+        if (intake) {
+            JsonObject f = pendingAck.getAsJsonObject("facts");
+            require(f.get("ordinaryUseKey").getAsBoolean() && f.get("observedUsingItem").getAsBoolean()
+                    && f.get("naturalRaycastNotEntity").getAsBoolean() && f.get("useActivations").getAsInt() == 1
+                    && f.get("afterCount").getAsInt() == f.get("beforeCount").getAsInt() - 1,
+                    "Restart setup/repeat must use one completed normal food intake");
+        }
+    }
+
+    private static void assertRestartState(int eaten) {
+        List<String> order = RESTORED ? List.of("minecraft:bread")
+                : List.of("minecraft:bread", "minecraft:apple", "minecraft:carrot");
+        int unique = RESTORED ? 3 : eaten;
+        int hearts = unique == 3 ? 1 : 0;
+        int hunger = RESTORED ? (eaten == 0 ? 13 : 18) : new int[] {1, 6, 10, 13}[eaten];
+        state(a, hunger, unique, hearts); state(b, 5, 0, 0);
+        require(CONSUMPTIONS.size() == eaten && networkInteractions == 0, "Only the required restart seed/repeat intakes are allowed");
+        Set<String> foods = RESTORED ? Set.of("minecraft:bread", "minecraft:apple", "minecraft:carrot")
+                : Set.copyOf(order.subList(0, eaten));
+        require(record(a).discoveredFoods.equals(foods), "Saved unique-food set changed unexpectedly");
+        for (int i = 0; i < eaten; i++) {
+            JsonObject event = CONSUMPTIONS.get(i).getAsJsonObject();
+            require(event.get("role").getAsString().equals("a") && event.get("item").getAsString().equals(order.get(i)),
+                    "Unexpected ordinary intake during restart scope");
+        }
+        require(record(a).earnedMilestones.equals(hearts == 0 ? Set.of() : Set.of("milestone:0"))
+                && record(a).earnedHearts == hearts, "Exactly the original first milestone must remain earned");
+        require(itemCount(a, Items.BREAD) == (RESTORED ? 1 - eaten : eaten == 0 ? 2 : 1)
+                && itemCount(a, Items.APPLE) == (RESTORED || eaten >= 2 ? 0 : 1)
+                && itemCount(a, Items.CARROT) == (RESTORED || eaten >= 3 ? 0 : 1), "Saved food inventory conservation failed");
+        near(a.getHealth(), 20, "Restored current health");
+        near(a.getAttribute(Attributes.MAX_HEALTH).getBaseValue(), 20, "Restored health base");
+        AttributeModifier modifier = a.getAttribute(Attributes.MAX_HEALTH).getModifier(NomProgress.HEARTS_MODIFIER);
+        require(hearts == 0 ? modifier == null : modifier != null && modifier.amount() == 2
+                && modifier.operation() == AttributeModifier.Operation.ADD_VALUE, "Exactly one original +2 max-health modifier required");
+        require(NomData.get(server).settings().toJson().equals(milestoneSettings), "Restart must preserve unchanged default settings");
+        for (ServerPlayer player : List.of(a, b)) {
+            require(!player.isCreative() && !player.isSpectator() && !player.hasPermissions(2)
+                    && record(player).earnedAwards.isEmpty() && record(player).foodsFed == 0
+                    && record(player).foodsShared == 0 && record(player).feedingsReceived == 0
+                    && record(player).sharesReceived == 0 && record(player).halfNutritionRemainder == 0,
+                    "Restart scope must leave ordinary Survival state and cooperative counters unchanged");
+        }
+        if (RESTORED) require(progressLoadedBeforeLogin && restartIdentitiesMatched && restartWorldMatched,
+                "Actual saved progress and same identities/world must be established");
+    }
+
+    private static void savePrivateRestartHandoff() throws IOException {
+        require(!RESTORED && RESTART_BETA6, "Only the seed phase may create its private restart handoff");
+        JsonObject handoff = new JsonObject(), ids = new JsonObject();
+        ids.addProperty("a", a.getUUID().toString()); ids.addProperty("b", b.getUUID().toString());
+        handoff.add("private_identities", ids);
+        handoff.addProperty("private_world_path", server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString());
+        handoff.addProperty("private_world_seed", server.overworld().getSeed());
+        handoff.addProperty("run", System.getenv("GITHUB_RUN_ID")); handoff.addProperty("commit", System.getenv("GITHUB_SHA"));
+        handoff.add("state_a", publicState(a)); handoff.add("state_b", publicState(b));
+        handoff.add("settings", milestoneSettings.deepCopy());
+        write(ROOT.getParent().resolve("restart-private.json"), handoff); // Runner-only, never exported.
+    }
+
+    private static JsonObject restartState() {
+        JsonObject out = new JsonObject();
+        out.addProperty("phase", RestartScope.PHASE);
+        out.addProperty("saved_progress_loaded_before_login", progressLoadedBeforeLogin);
+        out.addProperty("same_player_identities", restartIdentitiesMatched);
+        out.addProperty("same_world_seed", restartWorldMatched);
+        out.addProperty("fresh_setup_skipped", RESTORED);
+        out.addProperty("production_progress_injected", false);
+        return out;
+    }
+
     /** One unchanged default milestone, reached exclusively through ordinary self-eating. */
     private static void buildMilestoneSteps() {
         step("fresh-milestone-journal", () -> {}, "a", action("open_journal", "01-fresh-milestone-journal.png"),
@@ -678,7 +849,7 @@ public final class ConnectedServer {
             require(local.getAsJsonObject("foodInventory").get(id).getAsInt() == itemCount(player, item),
                     "Client ordinary food inventory must agree with server");
         }
-        require(facts.get("milestoneRewardMessages").getAsInt() == (record(player).earnedHearts == 0 ? 0 : 1),
+        require(facts.get("milestoneRewardMessages").getAsInt() == (RESTORED || record(player).earnedHearts == 0 ? 0 : 1),
                 "The client must receive exactly one documented reward message at the milestone");
         JsonObject snapshot = facts.getAsJsonObject("serverSnapshot");
         var expected = NomProgress.snapshot(player);
@@ -1038,6 +1209,7 @@ public final class ConnectedServer {
     private static void finishClients() throws IOException {
         if (finishA == 0) {
             assertFinalState();
+            if (RESTART_BETA6 && !RESTORED) savePrivateRestartHandoff();
             ConnectedRuntimeProof.checkpoint("complete");
             writeProgress("passed");
             finishA = send("a", action("finish", null));
@@ -1050,11 +1222,13 @@ public final class ConnectedServer {
             require(aa.get("ok").getAsBoolean() && bb.get("ok").getAsBoolean(), "Both clients must complete cleanly");
             finished = true;
             System.out.println("NOMNOMUWU_CONNECTED_SUITE_PASS scenarios=" + RESULTS.size() + " clients=2 transport=tcp-loopback");
-            server.halt(false);
+            if (RESTART_BETA6) { normalStopRequested = true; command("stop"); }
+            else server.halt(false);
         } else require(!elapsedTicks(400), "Clients failed to finish within twenty seconds");
     }
 
     private static void assertFinalState() {
+        if (RESTART_BETA6) { assertRestartState(RESTORED ? 1 : 3); return; }
         if (MILESTONE_BETA6) { assertMilestoneState(5, 20, 3, 1); return; }
         if (REJOIN_BETA6) {
             require(optOutConfirmed && recipientDepartures == 1 && recipientRejoins == 1 && recipientPresent
@@ -1130,7 +1304,8 @@ public final class ConnectedServer {
         result.addProperty("status", status);
         result.addProperty("clients", 2);
         result.addProperty("transport", "real-tcp-loopback");
-        result.addProperty("world_scope", "new-disposable-fixture-only");
+        result.addProperty("world_scope", RESTART_BETA6 ? "same-new-disposable-save-two-normal-launches" : "new-disposable-fixture-only");
+        if (RESTART_BETA6) result.addProperty("restart_phase", RestartScope.PHASE);
         result.addProperty("entry_point", REJOIN_BETA6 ? "native book, Disconnect and Join Server keyboard controls"
                 : "client use-key and journal keyboard/button inputs");
         result.addProperty("emi", "not-installed-exact-approved-dependency-unavailable");
@@ -1138,6 +1313,7 @@ public final class ConnectedServer {
         result.addProperty("real_network_interactions", networkInteractions);
         result.add("scenarios", RESULTS.deepCopy());
         if (REJOIN_BETA6) result.add("rejoin", rejoinState());
+        if (RESTART_BETA6) result.add("restart", restartState());
         if (MILESTONE_BETA6) {
             result.add("ordinary_consumptions", CONSUMPTIONS.deepCopy());
             result.add("unchanged_production_settings", milestoneSettings.deepCopy());

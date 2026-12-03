@@ -42,7 +42,7 @@ public final class ConnectedRuntimeProof {
     private static long productionBytes;
     private static final boolean EXACT_BETA6 = Boolean.getBoolean("nomnomuwu.shareBeta6")
             || Boolean.getBoolean("nomnomuwu.optOutBeta6") || Boolean.getBoolean("nomnomuwu.rejoinBeta6")
-            || Boolean.getBoolean("nomnomuwu.milestoneBeta6");
+            || Boolean.getBoolean("nomnomuwu.milestoneBeta6") || RestartScope.ENABLED;
     private static final String VERSION = EXACT_BETA6 ? "0.1.0-beta.6" : "0.1.0-beta.4";
     private static final String FIXTURE_VERSION = "0.1.0-beta.4";
     private static final String BETA6_SHA = "de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879";
@@ -90,7 +90,7 @@ public final class ConnectedRuntimeProof {
             if (verified == null) {
                 Path candidate = Path.of(requiredProperty("nomnomuwu.runtimeProof")).toAbsolutePath().normalize();
                 require(candidate.getFileName().toString().equals("runtime-" + role + ".json"), "INVALID_PROOF_FILENAME");
-                proofPath = candidate;
+                proofPath = RestartScope.proofPath(candidate);
                 Files.deleteIfExists(proofPath);
                 verified = inspect(role);
                 verifiedRole = role;
@@ -215,6 +215,7 @@ public final class ConnectedRuntimeProof {
         result.addProperty("schema", 1);
         result.addProperty("status", "runtime-identity-verified");
         result.addProperty("role", role);
+        if (RestartScope.ENABLED) result.addProperty("restart_phase", RestartScope.PHASE);
         result.addProperty("side", side);
         result.addProperty("launch_distribution", FMLEnvironment.dist.name());
         result.add("production_source", productionSource);

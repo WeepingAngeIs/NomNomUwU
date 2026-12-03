@@ -1,6 +1,54 @@
 # Narrow world visibility follow-up
 
-## Current exact beta.6 ordinary-food milestone scope
+## Current exact beta.6 clean-restart scope
+
+The user authorized one normal restart of this run's newly created disposable
+save, retaining the same player identities, to check the first permanent food
+heart. Run 47000726648, fixture 935be47c13f4390f9435eacd745ee0c16ac0eb46,
+passed the ordinary-food milestone. Its 316 original evidence files must remain
+byte-identical, including all nested earlier results. Reconciliation found no
+same-save server-restart proof. Do not repeat completed earning, meal, refusal,
+recipient reconnect, cookbook navigation or audio matrices.
+
+Use only marker `[heart-restart-beta6]`, the existing authorized isolated branch,
+standard free Ubuntu 24.04 Actions and the approved two-client dedicated fixture.
+Reuse NomNomUwU-1.21.1-neoforge-0.1.0-beta.6.jar unchanged, 131154 bytes,
+SHA-256 de609a8b24938c486ce93e09aed165650acc8e58dc4d77b7df8de685f0379879.
+Production a204225a735dfd34856cd4ecf87abc679a27674a / build run 46939868842.
+Keep Minecraft 1.21.1, NeoForge 21.1.249, Java 21.0.13.1+2-LTS and all existing
+approved dependency pins. Compile only the separate fixture companion; production
+compile/repackage tasks remain forbidden. Work solo and stop if the existing
+branch upload is denied. Check for active/equivalent work before uploading.
+
+Seed only the required first milestone: fresh ordinary non-op Survival player A
+uses hotbar/use keys to eat Bread, Apple and Carrot, naturally looking away from
+players. This earns the unchanged threshold of three and one permanent heart.
+Keep one saved Bread for the post-restart repeat. No direct progression injection,
+reward call or snapshot replacement. The connected observer stays unchanged.
+
+Finish clients normally, execute vanilla server stop and require ServerStoppedEvent
+and exit code 0. Reopen only this run's newly generated save in a new server JVM,
+with the same exact JAR and both original identities. Do not delete, copy, reset or
+edit saved data. Verify production saved progress before login, then exact player
+state and unchanged settings after login. Fresh fixture setup must be skipped.
+Journal Tried rows and received state must agree with server: three foods, one
+milestone:0 key, one +2 max-health modifier and max health 22. Wait for chat to fade
+for a clear health HUD, then eat the saved repeated Bread once. Item count 1 to 0,
+hunger 13 to 18, unchanged unique count/heart, zero post-restart reward messages.
+
+Six original journal/HUD PNGs and six complete runtime proofs across both launches,
+normal-stop results and the entire prior bundle belong in NomNomUwU-evidence.
+The three setup intakes have results without individual screenshots. Do not export
+world/player files, private identity handoff, raw launcher logs, secrets or assets.
+Internal saved-file equality checks are observations only; publish no saved bytes
+or identifiers. The final normal stop is fixture cleanup, not another restart.
+
+No production/reward/UI changes, migration, crash/death test, EMI substitute,
+full-pack claim, local build/launch, TEST/live/PC use, paid runner, install, exposure,
+merge or release. The narrow same-save restart above is expressly authorized now;
+historical fresh-only/no-restart restrictions below describe earlier scopes.
+
+## Completed exact beta.6 ordinary-food milestone scope
 
 The user authorized only one core unique-food milestone through ordinary Survival
 intake. Exact beta.6 connected evidence reaches at most one unique food and zero
