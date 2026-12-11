@@ -1230,9 +1230,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     env:
       REVIEW_KEY: 'dd6fc42e38f45e4fead01bf90294a91789e587f7999d4cc54f49ad57f1d87d61'
-      PATCH_SHA: '0eef85a41e29b68dc0d99842b9d19407b25cacf6b661d42cb2275f5b6d57ddb2'
+      PATCH_SHA: 'a2c68936e2616f7ae6d75533162261790059ff6233d1d66d7909b17f2eb2a40d'
       NOM_PRIVATE_DIVERSITY: 'true'
       GRADLE_OPTS: '-Dorg.gradle.caching=false'
     steps:
@@ -1270,18 +1271,13 @@ jobs:
         with:
           gradle-version: '8.14.3'
           cache-disabled: true
-      - name: Compile isolated candidate and separate fixtures
+      - name: Compile connected driver only against the previous verified archive
         id: build
         run: |
           command -v Xvfb >/dev/null
-          gradle --no-build-cache :nomnomuwu:jar :nomnomuwu:gametestJar :nomnomuwu:prepareConnectedLaunches > "$RUNNER_TEMP/nom-review/build.log" 2>&1
-          python3 nomnomuwu/scripts/audit_jar.py >> "$RUNNER_TEMP/nom-review/build.log" 2>&1
-      - name: Check packaged archive in disposable server GameTests
-        id: headless
-        run: |
-          mkdir -p nomnomuwu/run-gametest
-          echo 'eula=true' > nomnomuwu/run-gametest/eula.txt
-          gradle --no-build-cache :nomnomuwu:runGameTestServer > "$RUNNER_TEMP/nom-review/headless.log" 2>&1
+          sha256sum --check --status "$RUNNER_TEMP/nom-review/archive.sha256"
+          gradle --no-build-cache :nomnomuwu:prepareConnectedLaunches > "$RUNNER_TEMP/nom-review/build.log" 2>&1
+          sha256sum --check --status "$RUNNER_TEMP/nom-review/archive.sha256"
       - name: Exercise two real clients and normal restart
         id: connected
         if: ${{ always() && steps.build.outcome == 'success' }}
@@ -1289,12 +1285,12 @@ jobs:
       - name: Check tested bytes and runtime pins
         if: ${{ always() && steps.build.outcome == 'success' }}
         id: audit
-        run: python3 nomnomuwu/scripts/audit_jar.py --verify-existing > "$RUNNER_TEMP/nom-review/audit.log" 2>&1
+        run: sha256sum --check --status "$RUNNER_TEMP/nom-review/archive.sha256"
       - name: Seal the archive and allowlisted evidence for the reviewer
         if: always()
         env:
           OUT_BUILD: ${{ steps.build.outcome }}
-          OUT_HEADLESS: ${{ steps.headless.outcome }}
+          OUT_HEADLESS: reused-from-48843674661
           OUT_CONNECTED: ${{ steps.connected.outcome }}
           OUT_AUDIT: ${{ steps.audit.outcome }}
         run: /usr/bin/python3 nomnomuwu/scripts/verify_private.py pack

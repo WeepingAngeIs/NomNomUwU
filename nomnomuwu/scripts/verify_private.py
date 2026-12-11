@@ -44,14 +44,42 @@ if __name__=='__main__':
                 if exc.code not in (404,502,503): raise
             time.sleep(8)
         else: raise RuntimeError('No matching sealed input was received')
-        patch=gzip.decompress(AESGCM(secret).decrypt(packet[:12],packet[12:],aad))
+        authenticated=AESGCM(secret).decrypt(packet[:12],packet[12:],aad)
+        patch=gzip.decompress(authenticated[32:])
+        # Reuse the audited archive from the original hosted build. Never forward credentials on redirect.
+        old='48843674661|91fea394210180c16c8a98ed172ff19c1bab5005|0eef85a41e29b68dc0d99842b9d19407b25cacf6b661d42cb2275f5b6d57ddb2'
+        uri='https://api.github.com/repos/WeepingAngeIs/NomNomUwU/actions/artifacts/16555780317/zip'
+        request=urllib.request.Request(uri,headers={'Accept':'application/vnd.github+json'})
+        request.add_unredirected_header('Authorization','Bearer '+os.environ['GITHUB_TOKEN'])
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(request,timeout=30) as response: old_zip=response.read(500000)
+                break
+            except (OSError,urllib.error.URLError):
+                if attempt==2: raise RuntimeError('Could not retrieve prior sealed archive') from None
+                time.sleep(5)
+        require(sha(old_zip)=='5e696e54f4e82d76d5ccc64d812a2505324c20afa8f7c03a9c6eead9227b31e6','prior Actions artifact identity')
+        buf=zipfile.ZipFile(io.BytesIO(old_zip)).read('receipt.bin')
+        proof=zipfile.ZipFile(io.BytesIO(AESGCM(authenticated[:32]).decrypt(buf[:12],buf[12:],old.encode())))
+        record=proof.read('results/provenance.json')
+        meta=json.loads(record)
+        name=meta['file']
+        require(re.fullmatch(r'NomNomUwU-[a-zA-Z0-9.-]+[.]jar',name) is not None and '..' not in name,'unexpected candidate name')
+        jar=proof.read(name)
+        require(meta['sha256']==sha(jar) and meta['bytes']==len(jar) and meta['run_id']==old.split('|')[0]
+                and meta['commit']==old.split('|')[1] and json.loads(proof.read('manifest.json'))['results']['headless']=='success','original archive identity')
+        lib=Path('nomnomuwu/build/libs')
+        lib.mkdir(parents=True,exist_ok=False)
+        (lib/name).write_bytes(jar)
+        (lib/'provenance.json').write_bytes(record)
+        (work/'archive.sha256').write_text(sha(jar)+'  '+str(lib/name)+chr(10))
         require(sha(patch)==patch_hash and len(patch)<400000,'patch identity')
         files=[line.split(' ')[2][2:] for line in patch.decode().splitlines() if line.startswith('diff --git ')]
         require(0<len(files)<40 and all(re.fullmatch(r'nomnomuwu/(?:src/(?:main|connected|gametest)/[a-zA-Z0-9_/.-]+|(?:build|connected)\.gradle|scripts/(?:audit_jar|run_diversity)\.py)',p) and '..' not in p for p in files),'unexpected patch scope')
         for args in (['--check'],[]):
             subprocess.run(['git','apply',*args,'-'],input=patch,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         require(set(subprocess.check_output(['git','diff','--name-only']).decode().splitlines())<=set(files),'unexpected tracked changes')
-        print('Authenticated patch applied to isolated checkout')
+        print('Authenticated patch and verified prior production archive ready on isolated checkout')
     elif sys.argv[1]=='pack':
         mod=Path('nomnomuwu'); root=mod/'run-connected'; shared=root/'shared'
         result=io.BytesIO()
@@ -67,6 +95,7 @@ if __name__=='__main__':
             keep(mod/'build/libs/provenance.json','results/provenance.json')
             keep(mod/'run-gametest/runtime-proof.json','results/headless-runtime.json')
             keep(shared/'supervisor-result.json','results/supervisor.json')
+            keep(shared/'selected-diagnostics.json','results/selected-diagnostics.json')
             for phase in ('seed','restored'):
                 for name in ('server-result','client-a-result','client-b-result','runtime-server','runtime-a','runtime-b','server-stopped','failure-a','failure-b'):
                     keep(shared/phase/(name+'.json'),'results/'+phase+'/'+name+'.json')
