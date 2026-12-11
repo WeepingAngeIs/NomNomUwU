@@ -1233,7 +1233,7 @@ jobs:
       actions: read
     env:
       REVIEW_KEY: 'dd6fc42e38f45e4fead01bf90294a91789e587f7999d4cc54f49ad57f1d87d61'
-      PATCH_SHA: 'c0523ca224bf18d3a09db3d4ba50f8fe6dd1b63c4451413ce557d832e2ad3fb6'
+      PATCH_SHA: '2976352ed56f44f65084f1cefaf255a6a4235b4fa55a0d63fd5d60a8290c01aa'
       NOM_PRIVATE_DIVERSITY: 'true'
       GRADLE_OPTS: '-Dorg.gradle.caching=false'
     steps:
