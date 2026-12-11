@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-test:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-visual-fix]') && !contains(github.event.head_commit.message, '[narration-smoke]') && !contains(github.event.head_commit.message, '[narration-interruption]') && !contains(github.event.head_commit.message, '[narration-close-fix]') && !contains(github.event.head_commit.message, '[world-visible-book]') && !contains(github.event.head_commit.message, '[world-visible-probe]') && !contains(github.event.head_commit.message, '[meal-share-beta6]') && !contains(github.event.head_commit.message, '[recipient-optout-beta6]') && !contains(github.event.head_commit.message, '[recipient-rejoin-beta6]') && !contains(github.event.head_commit.message, '[food-milestone-beta6]') && !contains(github.event.head_commit.message, '[heart-restart-beta6]') && !contains(github.event.head_commit.message, '[full-partner-beta6]') && !contains(github.event.head_commit.message, '[container-split-beta6]') && !contains(github.event.head_commit.message, '[sealed-review]')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'build') || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[evidence-reuse:46524310401]') && !contains(github.event.head_commit.message, '[connected-visual-fix]') && !contains(github.event.head_commit.message, '[narration-smoke]') && !contains(github.event.head_commit.message, '[narration-interruption]') && !contains(github.event.head_commit.message, '[narration-close-fix]') && !contains(github.event.head_commit.message, '[world-visible-book]') && !contains(github.event.head_commit.message, '[world-visible-probe]') && !contains(github.event.head_commit.message, '[meal-share-beta6]') && !contains(github.event.head_commit.message, '[recipient-optout-beta6]') && !contains(github.event.head_commit.message, '[recipient-rejoin-beta6]') && !contains(github.event.head_commit.message, '[food-milestone-beta6]') && !contains(github.event.head_commit.message, '[heart-restart-beta6]') && !contains(github.event.head_commit.message, '[full-partner-beta6]') && !contains(github.event.head_commit.message, '[container-split-beta6]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1224,81 +1224,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  private-review:
-    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[sealed-review]') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-    env:
-      REVIEW_KEY: 'dd6fc42e38f45e4fead01bf90294a91789e587f7999d4cc54f49ad57f1d87d61'
-      PATCH_SHA: '2976352ed56f44f65084f1cefaf255a6a4235b4fa55a0d63fd5d60a8290c01aa'
-      NOM_PRIVATE_DIVERSITY: 'true'
-      GRADLE_OPTS: '-Dorg.gradle.caching=false'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Prepare single-use runner public key
-        run: /usr/bin/python3 nomnomuwu/scripts/verify_private.py init
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NomNomUwU-runner-key
-          path: ${{ runner.temp }}/nom-review/receiver.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Accept only the authenticated review patch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: /usr/bin/python3 nomnomuwu/scripts/verify_private.py receive
-      - name: Pin matching Java 21.0.13.1 runtime
-        # Versioned official archive and published SHA-256:
-        # https://github.com/corretto/corretto-21/releases/tag/21.0.13.1.2
-        run: |
-          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
-            --output "$RUNNER_TEMP/nomnom-corretto.tar.gz" \
-            'https://corretto.aws/downloads/resources/21.0.13.1.2/amazon-corretto-21.0.13.1.2-linux-x64.tar.gz'
-          echo "2aaa2a9a43143b20ff0b28c8d0da27407b97dc40b160d9a2f60a26965815e948  $RUNNER_TEMP/nomnom-corretto.tar.gz" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/nomnom-jdk"
-          tar -xzf "$RUNNER_TEMP/nomnom-corretto.tar.gz" -C "$RUNNER_TEMP/nomnom-jdk" --strip-components=1
-          echo "NOMNOM_JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
-          echo "JAVA_HOME=$RUNNER_TEMP/nomnom-jdk" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/nomnom-jdk/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/nomnom-jdk/bin/java" -version
-          "$RUNNER_TEMP/nomnom-jdk/bin/javac" -version
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.14.3'
-          cache-disabled: true
-      - name: Compile connected driver only against the previous verified archive
-        id: build
-        run: |
-          command -v Xvfb >/dev/null
-          sha256sum --check --status "$RUNNER_TEMP/nom-review/archive.sha256"
-          gradle --no-build-cache :nomnomuwu:prepareConnectedLaunches > "$RUNNER_TEMP/nom-review/build.log" 2>&1
-          sha256sum --check --status "$RUNNER_TEMP/nom-review/archive.sha256"
-      - name: Exercise two real clients and normal restart
-        id: connected
-        if: ${{ always() && steps.build.outcome == 'success' }}
-        run: python3 nomnomuwu/scripts/run_diversity.py > "$RUNNER_TEMP/nom-review/connected.log" 2>&1
-      - name: Check tested bytes and runtime pins
-        if: ${{ always() && steps.build.outcome == 'success' }}
-        id: audit
-        run: sha256sum --check --status "$RUNNER_TEMP/nom-review/archive.sha256"
-      - name: Seal the archive and allowlisted evidence for the reviewer
-        if: always()
-        env:
-          OUT_BUILD: ${{ steps.build.outcome }}
-          OUT_HEADLESS: reused-from-48843674661
-          OUT_CONNECTED: ${{ steps.connected.outcome }}
-          OUT_AUDIT: ${{ steps.audit.outcome }}
-        run: /usr/bin/python3 nomnomuwu/scripts/verify_private.py pack
-      - name: Transfer sealed candidate and original evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: NomNomUwU-private-evidence
-          path: ${{ runner.temp }}/nom-review/receipt.bin
-          if-no-files-found: error
-          retention-days: 1
